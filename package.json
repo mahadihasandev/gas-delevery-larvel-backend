@@ -17,6 +17,8 @@
         "vite": "^7.0.7"
     },
     "dependencies": {
+        "@neon/config": "^1.14.20",
+        "@neon/env": "^2.1.23",
         "alpinejs": "^3.17.6",
         "leaflet": "^1.9.4"
     }
