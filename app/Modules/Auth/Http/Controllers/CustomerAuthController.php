@@ -32,6 +32,8 @@ class CustomerAuthController extends Controller
                 'name' => $data['name'],
                 'email' => $data['email'],
                 'phone' => $data['phone'],
+                'auth_provider' => 'email',
+                'last_login_at' => now(),
                 'password' => $data['password'],
                 'role' => UserRole::Customer,
             ]);
@@ -98,6 +100,7 @@ class CustomerAuthController extends Controller
             ]);
         }
 
+        $user->forceFill(['last_login_at' => now()])->save();
         $user->load('customerProfile');
 
         return $this->issueTokenResponse($user, $data['device_name'], 'Welcome back, '.$user->name.'!');
@@ -121,22 +124,29 @@ class CustomerAuthController extends Controller
                     ]);
                 }
 
-                $updates = [];
+                $updates = [
+                    'auth_provider' => 'google',
+                    'last_login_at' => now(),
+                ];
                 if ($user->google_id === null) {
                     $updates['google_id'] = $claims['sub'];
+                }
+                if (! empty($claims['picture'])) {
+                    $updates['google_avatar_url'] = $claims['picture'];
                 }
                 if (! $user->hasVerifiedEmail()) {
                     $updates['email_verified_at'] = now();
                 }
-                if ($updates !== []) {
-                    $user->forceFill($updates)->save();
-                }
+                $user->forceFill($updates)->save();
             } else {
                 $user = User::create([
                     'name' => $claims['name'] ?: Str::before($claims['email'], '@'),
                     'email' => $claims['email'],
                     'phone' => $data['phone'] ?? null,
                     'google_id' => $claims['sub'],
+                    'auth_provider' => 'google',
+                    'google_avatar_url' => $claims['picture'] ?? null,
+                    'last_login_at' => now(),
                     'password' => Str::random(32),
                     'role' => UserRole::Customer,
                 ]);

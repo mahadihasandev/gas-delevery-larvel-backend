@@ -43,4 +43,12 @@ return [
         'firebase_project_id' => env('FIREBASE_PROJECT_ID'),
     ],
 
+    'firebase' => [
+        'project_id' => env('FIREBASE_PROJECT_ID'),
+        'client_email' => env('FIREBASE_CLIENT_EMAIL'),
+        'private_key' => env('FIREBASE_PRIVATE_KEY'),
+        'credentials_json' => env('FIREBASE_CREDENTIALS_JSON'),
+        'credentials_path' => env('FIREBASE_CREDENTIALS_PATH', storage_path('app/private/firebase-service-account.json')),
+    ],
+
 ];

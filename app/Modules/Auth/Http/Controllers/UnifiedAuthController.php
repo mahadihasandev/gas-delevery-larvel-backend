@@ -50,6 +50,7 @@ class UnifiedAuthController extends Controller
         $ability = $user->role->value;
         $user->tokens()->where('name', $deviceName)->delete();
         $token = $user->createToken($deviceName, [$ability], now()->addMinutes((int) config('sanctum.expiration')));
+        $user->forceFill(['last_login_at' => now()])->save();
 
         $lat = $request->validated('lat');
         $lng = $request->validated('lng');

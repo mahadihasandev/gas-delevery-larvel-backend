@@ -38,6 +38,7 @@ class RiderAuthController extends Controller
         // One token per device: logging in again on the same phone replaces the old token
         $rider->tokens()->where('name', $deviceName)->delete();
         $token = $rider->createToken($deviceName, ['rider'], now()->addMinutes((int) config('sanctum.expiration')));
+        $rider->forceFill(['last_login_at' => now()])->save();
 
         return $this->success([
             'token' => $token->plainTextToken,

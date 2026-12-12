@@ -20,6 +20,7 @@ class CustomerController extends Controller
         $area = trim((string) $request->query('area', ''));
 
         $query = Customer::query()
+            ->with('user')
             ->search($search)
             ->withCount('orders')
             ->withSum([
@@ -87,6 +88,8 @@ class CustomerController extends Controller
 
     public function show(Customer $customer): View
     {
+        $customer->load('user');
+
         $orders = $customer->orders()
             ->with(['rider:id,name,phone', 'items:id,order_id,product_name,quantity'])
             ->latest('id')

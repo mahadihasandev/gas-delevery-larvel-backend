@@ -5,6 +5,7 @@ use App\Modules\Auth\Http\Controllers\RiderAuthController;
 use App\Modules\Auth\Http\Controllers\UnifiedAuthController;
 use App\Modules\Catalog\Http\Controllers\ProductController;
 use App\Modules\Customer\Http\Controllers\CustomerProfileController;
+use App\Modules\Notification\Http\Controllers\DeviceTokenController;
 use App\Modules\Order\Http\Controllers\CustomerOrderController;
 use App\Modules\Order\Http\Controllers\RiderOrderController;
 use App\Modules\Rider\Http\Controllers\RiderProfileController;
@@ -98,5 +99,7 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
     // ---- Shared (any signed-in user) -------------------------------------------
     Route::middleware('auth:sanctum')->group(function (): void {
         Route::get('/products', [ProductController::class, 'index'])->name('products.index');
+        Route::post('/fcm-token', [DeviceTokenController::class, 'store'])->name('fcm.store');
+        Route::delete('/fcm-token', [DeviceTokenController::class, 'destroy'])->name('fcm.destroy');
     });
 });

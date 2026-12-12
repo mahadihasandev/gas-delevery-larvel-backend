@@ -51,6 +51,7 @@
                         <tr>
                             <th class="px-5 py-3.5 text-left">Customer</th>
                             <th class="px-4 py-3.5 text-left">Phone</th>
+                            <th class="px-4 py-3.5 text-left">অ্যাকাউন্ট / গুগল অথ (Auth)</th>
                             <th class="px-4 py-3.5 text-left">Address &amp; Area</th>
                             <th class="px-4 py-3.5 text-right">Orders</th>
                             <th class="px-4 py-3.5 text-right">Total Spent</th>
@@ -61,19 +62,43 @@
                         @foreach($customers as $customer)
                             <tr class="hover:bg-slate-50/70 transition">
                                 <td class="px-5 py-3.5">
-                                    <a href="{{ route('admin.customers.show', $customer) }}" class="font-semibold text-[#0F2942] hover:text-[#E65100]">
-                                        {{ $customer->name }}
-                                    </a>
-                                    @if($customer->orders_max_created_at)
-                                        <div class="text-[11px] text-slate-400">
-                                            Last order {{ \Illuminate\Support\Carbon::parse($customer->orders_max_created_at)->diffForHumans() }}
+                                    <div class="flex items-center gap-2.5">
+                                        @if($customer->user?->google_avatar_url)
+                                            <img
+                                                src="{{ $customer->user->google_avatar_url }}"
+                                                alt="{{ $customer->name }}"
+                                                class="w-8 h-8 rounded-full object-cover ring-1 ring-slate-200 shrink-0"
+                                                referrerpolicy="no-referrer"
+                                            />
+                                        @else
+                                            <div class="w-8 h-8 rounded-full bg-[#0F2942]/10 text-[#0F2942] font-bold text-xs flex items-center justify-center shrink-0">
+                                                {{ strtoupper(substr($customer->name, 0, 1)) }}
+                                            </div>
+                                        @endif
+                                        <div class="min-w-0">
+                                            <a href="{{ route('admin.customers.show', $customer) }}" class="font-semibold text-[#0F2942] hover:text-[#E65100]">
+                                                {{ $customer->name }}
+                                            </a>
+                                            @if($customer->orders_max_created_at)
+                                                <div class="text-[11px] text-slate-400">
+                                                    Last order {{ \Illuminate\Support\Carbon::parse($customer->orders_max_created_at)->diffForHumans() }}
+                                                </div>
+                                            @endif
                                         </div>
-                                    @endif
+                                    </div>
                                 </td>
                                 <td class="px-4 py-3.5 whitespace-nowrap text-xs">
                                     <x-phone-link :phone="$customer->phone" />
                                     @if($customer->alt_phone)
                                         <div class="mt-0.5 text-[11px]"><x-phone-link :phone="$customer->alt_phone" /></div>
+                                    @endif
+                                </td>
+                                <td class="px-4 py-3.5 text-xs">
+                                    <x-google-auth-badge :user="$customer->user" :show-push="true" :show-id="true" />
+                                    @if($customer->user?->email)
+                                        <div class="mt-1 text-[11px] text-slate-500 truncate max-w-[210px]" title="{{ $customer->user->email }}">
+                                            {{ $customer->user->email }}
+                                        </div>
                                     @endif
                                 </td>
                                 <td class="px-4 py-3.5 text-xs text-slate-600 max-w-xs">
@@ -120,6 +145,12 @@
                             </span>
                         </div>
                         <p class="text-xs text-slate-500">{{ $customer->area ? $customer->area.' — ' : '' }}{{ $customer->address }}</p>
+                        <div class="pt-0.5 space-y-1">
+                            <x-google-auth-badge :user="$customer->user" :show-push="true" :show-id="true" />
+                            @if($customer->user?->email)
+                                <p class="text-[11px] text-slate-500">{{ $customer->user->email }}</p>
+                            @endif
+                        </div>
                         <div class="flex items-center justify-end gap-2 pt-1">
                             @if(auth()->user()->hasPermission('orders.create'))
                                 <x-button :href="route('admin.orders.create', ['phone' => $customer->phone])" variant="primary" size="xs">+ Order</x-button>

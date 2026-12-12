@@ -24,10 +24,12 @@ use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
 
 #[Fillable([
-    'name', 'email', 'phone', 'google_id', 'password', 'role', 'permissions', 'is_active',
+    'name', 'email', 'phone', 'google_id', 'auth_provider', 'google_avatar_url',
+    'fcm_token', 'fcm_token_updated_at', 'last_login_at',
+    'password', 'role', 'permissions', 'is_active',
     'is_on_duty', 'duty_started_at', 'last_lat', 'last_lng', 'last_location_at',
 ])]
-#[Hidden(['password', 'remember_token', 'google_id'])]
+#[Hidden(['password', 'remember_token', 'google_id', 'fcm_token'])]
 class User extends Authenticatable implements MustVerifyEmail
 {
     /** @use HasFactory<UserFactory> */
@@ -38,6 +40,11 @@ class User extends Authenticatable implements MustVerifyEmail
         'role' => 'rider',
         'permissions' => null,
         'google_id' => null,
+        'auth_provider' => 'email',
+        'google_avatar_url' => null,
+        'fcm_token' => null,
+        'fcm_token_updated_at' => null,
+        'last_login_at' => null,
         'email_verified_at' => null,
         'is_active' => true,
         'is_on_duty' => false,
@@ -51,6 +58,8 @@ class User extends Authenticatable implements MustVerifyEmail
     {
         return [
             'email_verified_at' => 'datetime',
+            'fcm_token_updated_at' => 'datetime',
+            'last_login_at' => 'datetime',
             'password' => 'hashed',
             'role' => UserRole::class,
             'permissions' => 'array',
@@ -83,6 +92,23 @@ class User extends Authenticatable implements MustVerifyEmail
     public function isCustomer(): bool
     {
         return $this->role === UserRole::Customer;
+    }
+
+    public function isGoogleAuthenticated(): bool
+    {
+        return filled($this->google_id) || $this->auth_provider === 'google';
+    }
+
+    public function hasPushToken(): bool
+    {
+        return filled($this->fcm_token);
+    }
+
+    public function authProviderLabel(): string
+    {
+        return $this->isGoogleAuthenticated()
+            ? 'গুগল লগইন (Google Auth)'
+            : 'ইমেইল ও পাসওয়ার্ড (Email)';
     }
 
     public function canAccessDashboard(): bool

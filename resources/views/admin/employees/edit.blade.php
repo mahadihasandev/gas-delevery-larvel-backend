@@ -179,6 +179,67 @@
                 </div>
             </x-card>
 
+            <x-card title="গুগল অথ ও পুশ নোটিফিকেশন (Google Auth &amp; Push Status)">
+                <div class="space-y-3 text-xs">
+                    <div class="flex items-center gap-3">
+                        @if($employee->google_avatar_url)
+                            <img
+                                src="{{ $employee->google_avatar_url }}"
+                                alt="{{ $employee->name }}"
+                                class="w-11 h-11 rounded-full object-cover ring-2 ring-blue-100 shrink-0"
+                                referrerpolicy="no-referrer"
+                            />
+                        @else
+                            <div class="w-11 h-11 rounded-full bg-[#0F2942]/10 text-[#0F2942] font-bold text-sm flex items-center justify-center shrink-0">
+                                {{ strtoupper(substr($employee->name, 0, 1)) }}
+                            </div>
+                        @endif
+                        <div class="min-w-0">
+                            <x-google-auth-badge :user="$employee" :show-push="true" />
+                            <p class="mt-1 text-slate-500 truncate">{{ $employee->authProviderLabel() }}</p>
+                        </div>
+                    </div>
+
+                    <dl class="space-y-2 pt-2 border-t border-slate-100">
+                        <div class="flex items-start justify-between gap-2">
+                            <dt class="text-slate-500">গুগল আইডি (Google ID)</dt>
+                            <dd class="text-right">
+                                @if($employee->google_id)
+                                    <code class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-mono text-[11px] break-all">{{ $employee->google_id }}</code>
+                                @else
+                                    <span class="text-slate-400">সংযুক্ত নয় (Not linked)</span>
+                                @endif
+                            </dd>
+                        </div>
+                        <div class="flex items-center justify-between gap-2">
+                            <dt class="text-slate-500">ইমেইল যাচাই (Email Verified)</dt>
+                            <dd class="font-semibold {{ $employee->hasVerifiedEmail() ? 'text-emerald-700' : 'text-amber-700' }}">
+                                {{ $employee->hasVerifiedEmail() ? $employee->email_verified_at->format('d M Y, h:i A') : 'অপেক্ষমান (Pending)' }}
+                            </dd>
+                        </div>
+                        <div class="flex items-center justify-between gap-2">
+                            <dt class="text-slate-500">সর্বশেষ লগইন (Last Login)</dt>
+                            <dd class="text-[#0F2942]">
+                                {{ $employee->last_login_at ? $employee->last_login_at->format('d M Y, h:i A') : '—' }}
+                            </dd>
+                        </div>
+                        <div class="flex items-center justify-between gap-2">
+                            <dt class="text-slate-500">পুশ নোটিফিকেশন (FCM Token)</dt>
+                            <dd>
+                                @if($employee->hasPushToken())
+                                    <span class="font-semibold text-emerald-700">সক্রিয় (Active)</span>
+                                    @if($employee->fcm_token_updated_at)
+                                        <span class="text-slate-400">· {{ $employee->fcm_token_updated_at->diffForHumans() }}</span>
+                                    @endif
+                                @else
+                                    <span class="text-slate-400">নিবন্ধিত নয় (Not registered)</span>
+                                @endif
+                            </dd>
+                        </div>
+                    </dl>
+                </div>
+            </x-card>
+
             @if(! $isSelf)
                 <x-card title="Danger Zone">
                     <p class="text-xs text-slate-500 mb-3">

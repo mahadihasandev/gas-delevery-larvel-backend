@@ -105,6 +105,7 @@
                         <tr>
                             <th class="px-5 py-3.5 text-left">Account</th>
                             <th class="px-4 py-3.5 text-left">Role</th>
+                            <th class="px-4 py-3.5 text-left">গুগল অথ ও পুশ (Auth &amp; Push)</th>
                             <th class="px-4 py-3.5 text-left">Status</th>
                             <th class="px-4 py-3.5 text-left">Permissions</th>
                             <th class="px-5 py-3.5 text-right">Actions</th>
@@ -120,9 +121,18 @@
                             <tr class="hover:bg-slate-50/70 transition">
                                 <td class="px-5 py-3.5">
                                     <div class="flex items-center gap-2.5">
-                                        <div class="w-9 h-9 rounded-full bg-[#0F2942]/10 text-[#0F2942] font-bold text-xs flex items-center justify-center shrink-0">
-                                            {{ strtoupper(substr($employee->name, 0, 1)) }}
-                                        </div>
+                                        @if($employee->google_avatar_url)
+                                            <img
+                                                src="{{ $employee->google_avatar_url }}"
+                                                alt="{{ $employee->name }}"
+                                                class="w-9 h-9 rounded-full object-cover ring-1 ring-slate-200 shrink-0"
+                                                referrerpolicy="no-referrer"
+                                            />
+                                        @else
+                                            <div class="w-9 h-9 rounded-full bg-[#0F2942]/10 text-[#0F2942] font-bold text-xs flex items-center justify-center shrink-0">
+                                                {{ strtoupper(substr($employee->name, 0, 1)) }}
+                                            </div>
+                                        @endif
                                         <div class="min-w-0">
                                             <div class="flex items-center gap-2">
                                                 <a href="{{ route('admin.employees.edit', $employee) }}" class="font-semibold text-[#0F2942] hover:text-[#E65100]">
@@ -143,6 +153,14 @@
                                 </td>
                                 <td class="px-4 py-3.5 whitespace-nowrap">
                                     <x-badge :enum="$employee->role" size="sm" :dot="true" />
+                                </td>
+                                <td class="px-4 py-3.5 text-xs">
+                                    <x-google-auth-badge :user="$employee" :show-push="true" :show-id="true" />
+                                    @if($employee->last_login_at)
+                                        <div class="mt-1 text-[11px] text-slate-400">
+                                            Last login {{ $employee->last_login_at->diffForHumans() }}
+                                        </div>
+                                    @endif
                                 </td>
                                 <td class="px-4 py-3.5 whitespace-nowrap">
                                     @if(! $employee->is_active)
@@ -231,6 +249,10 @@
                             <span class="text-slate-500">
                                 {{ $employee->hasCustomPermissions() ? 'Custom' : 'Default' }} ({{ count($effectivePerms) }} perms)
                             </span>
+                        </div>
+
+                        <div>
+                            <x-google-auth-badge :user="$employee" :show-push="true" :show-id="true" />
                         </div>
 
                         <div class="flex items-center justify-end gap-2 pt-1">

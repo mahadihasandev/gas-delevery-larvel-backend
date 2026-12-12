@@ -14,10 +14,11 @@ class HttpGoogleIdTokenVerifier implements GoogleIdTokenVerifier
 {
     public function verify(string $idToken): array
     {
-        $allowedAudiences = array_values(array_filter([
+        $allowedAudiences = array_values(array_unique(array_filter([
             ...config('services.google.client_ids', []),
             config('services.google.firebase_project_id'),
-        ]));
+            config('services.firebase.project_id'),
+        ])));
 
         if ($allowedAudiences === []) {
             throw BusinessRuleException::because(
@@ -35,11 +36,15 @@ class HttpGoogleIdTokenVerifier implements GoogleIdTokenVerifier
 
         $payload = $response->json();
         $aud = (string) ($payload['aud'] ?? '');
+        $azp = (string) ($payload['azp'] ?? '');
         $sub = (string) ($payload['sub'] ?? '');
         $email = strtolower(trim((string) ($payload['email'] ?? '')));
         $verified = filter_var($payload['email_verified'] ?? false, FILTER_VALIDATE_BOOLEAN);
 
-        if ($aud === '' || ! in_array($aud, $allowedAudiences, true)) {
+        $audienceMatched = ($aud !== '' && in_array($aud, $allowedAudiences, true))
+            || ($azp !== '' && in_array($azp, $allowedAudiences, true));
+
+        if (! $audienceMatched) {
             throw BusinessRuleException::because('Google token audience does not match this application.');
         }
 
@@ -47,11 +52,14 @@ class HttpGoogleIdTokenVerifier implements GoogleIdTokenVerifier
             throw BusinessRuleException::because('Your Google account must have a verified email address.');
         }
 
+        $picture = isset($payload['picture']) ? trim((string) $payload['picture']) : null;
+
         return [
             'sub' => $sub,
             'email' => $email,
             'email_verified' => true,
             'name' => isset($payload['name']) ? trim((string) $payload['name']) : null,
+            'picture' => $picture !== '' ? $picture : null,
         ];
     }
 }

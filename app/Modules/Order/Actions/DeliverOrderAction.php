@@ -3,6 +3,7 @@
 namespace App\Modules\Order\Actions;
 
 use App\Core\Exceptions\BusinessRuleException;
+use App\Core\Services\FcmNotificationService;
 use App\Models\User;
 use App\Modules\Order\Enums\OrderPaymentStatus;
 use App\Modules\Order\Enums\OrderStatus;
@@ -22,6 +23,10 @@ use Illuminate\Support\Facades\DB;
  */
 class DeliverOrderAction
 {
+    public function __construct(
+        private readonly ?FcmNotificationService $fcm = null,
+    ) {}
+
     /**
      * @param  array{
      *     use_existing_payment?: bool|null,
@@ -35,7 +40,7 @@ class DeliverOrderAction
      */
     public function execute(Order $order, User $rider, array $data): Order
     {
-        return DB::transaction(function () use ($order, $rider, $data): Order {
+        $delivered = DB::transaction(function () use ($order, $rider, $data): Order {
             /** @var Order $order */
             $order = Order::query()->lockForUpdate()->with('latestPayment')->findOrFail($order->id);
 
@@ -120,5 +125,35 @@ class DeliverOrderAction
 
             return $order->load(['customer', 'items', 'latestPayment']);
         });
+
+        $this->notifyCustomer($delivered);
+
+        return $delivered;
+    }
+
+    private function notifyCustomer(Order $order): void
+    {
+        $fcm = $this->fcm ?? app(FcmNotificationService::class);
+        if (! $fcm->isConfigured()) {
+            return;
+        }
+
+        $order->loadMissing('customer.user');
+        $customerUser = $order->customer?->user;
+        if ($customerUser === null) {
+            return;
+        }
+
+        $fcm->sendToUser(
+            $customerUser,
+            "ডেলিভারি সম্পন্ন ({$order->code})",
+            'আপনার গ্যাস সিলিন্ডার সফলভাবে ডেলিভারি সম্পন্ন হয়েছে। ধন্যবাদ!',
+            [
+                'type' => 'order_delivered',
+                'order_code' => $order->code,
+                'status' => OrderStatus::Delivered->value,
+            ],
+            'gas_delivery_order_updates'
+        );
     }
 }

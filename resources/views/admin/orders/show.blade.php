@@ -220,6 +220,22 @@
                     <div>
                         <x-phone-link :phone="$order->customer->phone" />
                     </div>
+                    @if($order->customer->user)
+                        <div class="pt-2 border-t border-slate-100 space-y-1.5 text-xs">
+                            <div class="flex items-center gap-2">
+                                @if($order->customer->user->google_avatar_url)
+                                    <img
+                                        src="{{ $order->customer->user->google_avatar_url }}"
+                                        alt="{{ $order->customer->name }}"
+                                        class="w-6 h-6 rounded-full object-cover ring-1 ring-slate-200 shrink-0"
+                                        referrerpolicy="no-referrer"
+                                    />
+                                @endif
+                                <span class="text-slate-600 truncate">{{ $order->customer->user->email }}</span>
+                            </div>
+                            <x-google-auth-badge :user="$order->customer->user" :show-push="true" :show-id="true" />
+                        </div>
+                    @endif
                     <div class="pt-2 border-t border-slate-100 text-xs text-slate-600 space-y-1">
                         <p class="font-semibold text-[#0F2942]">Delivery Address</p>
                         <p>{{ $order->delivery_address }}</p>

@@ -4,6 +4,7 @@
 /test-results
 /playwright-report
 /storage/logs/*
+/storage/app/private/*.json
 .env
 .env.*
 !.env.example

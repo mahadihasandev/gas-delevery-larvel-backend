@@ -118,7 +118,7 @@ class OrderController extends Controller
     public function show(Order $order): View
     {
         $order->load([
-            'customer',
+            'customer.user',
             'rider',
             'creator:id,name',
             'items.product.brand',

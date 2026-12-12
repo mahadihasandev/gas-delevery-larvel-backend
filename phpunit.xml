@@ -32,5 +32,10 @@
         <env name="PULSE_ENABLED" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>
+        <env name="FIREBASE_PROJECT_ID" value=""/>
+        <env name="FIREBASE_CLIENT_EMAIL" value=""/>
+        <env name="FIREBASE_PRIVATE_KEY" value=""/>
+        <env name="FIREBASE_CREDENTIALS_JSON" value=""/>
+        <env name="FIREBASE_CREDENTIALS_PATH" value=""/>
     </php>
 </phpunit>
