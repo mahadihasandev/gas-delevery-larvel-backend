@@ -11,7 +11,7 @@
     />
 
     <x-card class="max-w-3xl">
-        <form method="POST" action="{{ route('admin.products.store') }}" class="space-y-6">
+        <form method="POST" action="{{ route('admin.products.store') }}" enctype="multipart/form-data" class="space-y-6">
             @csrf
 
             @include('admin.products._form')

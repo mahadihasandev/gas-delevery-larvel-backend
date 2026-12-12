@@ -35,6 +35,10 @@ class Banner extends Model
 
     public function imageUrl(): string
     {
+        if (str_starts_with($this->image_path, 'data:')) {
+            return route('media.banner', ['banner' => $this->id, 'v' => $this->updated_at?->timestamp]);
+        }
+
         if (str_starts_with($this->image_path, 'http://') || str_starts_with($this->image_path, 'https://')) {
             return $this->image_path;
         }

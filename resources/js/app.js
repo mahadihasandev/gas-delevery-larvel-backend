@@ -1,6 +1,7 @@
 import './bootstrap';
 import 'leaflet/dist/leaflet.css';
 import Alpine from 'alpinejs';
+import imageCropper from './image-cropper';
 import liveMap from './live-map';
 
 window.Alpine = Alpine;
@@ -47,6 +48,7 @@ Alpine.data('countUp', (target, isMoney = false, currencySymbol = '৳') => ({
 }));
 
 Alpine.data('liveMap', liveMap);
+Alpine.data('imageCropper', imageCropper);
 
 Alpine.data('orderForm', (config) => ({
     products: config.products || [],

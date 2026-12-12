@@ -55,10 +55,13 @@
 
                 <x-input name="search_keyword" label="Search Keyword (Optional)" placeholder="e.g. Stove, Regulator, Commercial" />
 
-                <div>
-                    <label class="block text-sm font-medium text-[#0F2942] mb-1">Upload Image (JPG/PNG/WebP)</label>
-                    <input type="file" name="image" accept="image/*" class="block w-full text-sm text-slate-600 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-orange-50 file:text-[#E65100] file:font-semibold hover:file:bg-orange-100">
-                </div>
+                <x-image-cropper-input
+                    name="image"
+                    label="ক্যাটাগরি ছবি (Category Image)"
+                    :max-kb="200"
+                    aspect="1:1"
+                    hint="ছবি ক্রপ করে অ্যাডজাস্ট করুন — স্বয়ংক্রিয়ভাবে 200 KB এর নিচে সেভ হবে।"
+                />
 
                 <x-input name="image_url" label="Or Image URL / Path" placeholder="images/categories/..." />
                 <x-input name="sort_order" label="Sort Order" type="number" value="0" />

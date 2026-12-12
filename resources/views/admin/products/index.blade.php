@@ -91,12 +91,23 @@
                         @foreach($products as $product)
                             <tr class="hover:bg-slate-50/70 transition">
                                 <td class="px-5 py-3.5">
-                                    <div class="font-semibold text-[#0F2942]">{{ $product->name }}</div>
-                                    <div class="text-xs text-slate-400 font-mono mt-0.5">
-                                        {{ $product->sku }}
-                                        @if($product->size_kg)
-                                            · {{ rtrim(rtrim((string) $product->size_kg, '0'), '.') }} kg
+                                    <div class="flex items-center gap-3">
+                                        @if($product->imageUrl())
+                                            <img
+                                                src="{{ $product->imageUrl() }}"
+                                                alt="{{ $product->name }}"
+                                                class="w-10 h-10 rounded-lg object-cover border border-slate-200 bg-slate-50 shrink-0"
+                                            />
                                         @endif
+                                        <div class="min-w-0">
+                                            <div class="font-semibold text-[#0F2942]">{{ $product->name }}</div>
+                                            <div class="text-xs text-slate-400 font-mono mt-0.5">
+                                                {{ $product->sku }}
+                                                @if($product->size_kg)
+                                                    · {{ rtrim(rtrim((string) $product->size_kg, '0'), '.') }} kg
+                                                @endif
+                                            </div>
+                                        </div>
                                     </div>
                                 </td>
                                 <td class="px-4 py-3.5 whitespace-nowrap">

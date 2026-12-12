@@ -2,6 +2,7 @@
 
 namespace App\Modules\Catalog\Http\Controllers\Admin;
 
+use App\Core\Services\ImageUploadService;
 use App\Core\Support\CacheKeys;
 use App\Http\Controllers\Controller;
 use App\Modules\Catalog\Actions\UpdateProductPricesAction;
@@ -19,6 +20,9 @@ use Illuminate\View\View;
 
 class ProductController extends Controller
 {
+    public function __construct(
+        private readonly ImageUploadService $images,
+    ) {}
     public function index(Request $request): View
     {
         $search = trim((string) $request->query('search', ''));
@@ -76,8 +80,9 @@ class ProductController extends Controller
     public function store(StoreProductRequest $request): RedirectResponse
     {
         $data = $request->validated();
+        $imagePath = $this->resolveProductImagePath($request, $data['image_url'] ?? null);
 
-        $product = DB::transaction(function () use ($data, $request): Product {
+        $product = DB::transaction(function () use ($data, $request, $imagePath): Product {
             $product = Product::create([
                 'brand_id' => $data['brand_id'] ?? null,
                 'type' => $data['type'],
@@ -85,6 +90,7 @@ class ProductController extends Controller
                 'sku' => $data['sku'],
                 'size_kg' => $data['size_kg'] ?? null,
                 'description' => $data['description'] ?? null,
+                'image_path' => $imagePath,
                 'current_price' => round((float) $data['current_price'], 2),
                 'price_updated_at' => now(),
                 'sort_order' => $data['sort_order'] ?? 0,
@@ -127,6 +133,18 @@ class ProductController extends Controller
     ): RedirectResponse {
         $data = $request->validated();
         $newPrice = round((float) $data['current_price'], 2);
+        $imagePath = $product->image_path;
+
+        if ($request->boolean('remove_image') && ! $request->hasFile('image')) {
+            $this->images->delete($product->image_path, 'storage/products/');
+            $imagePath = null;
+        } elseif ($request->hasFile('image') || ! empty($data['image_url'])) {
+            $newImage = $this->resolveProductImagePath($request, $data['image_url'] ?? null);
+            if ($newImage !== $product->image_path) {
+                $this->images->delete($product->image_path, 'storage/products/');
+            }
+            $imagePath = $newImage;
+        }
 
         $product->update([
             'brand_id' => $data['brand_id'] ?? null,
@@ -135,6 +153,7 @@ class ProductController extends Controller
             'sku' => $data['sku'],
             'size_kg' => $data['size_kg'] ?? null,
             'description' => $data['description'] ?? null,
+            'image_path' => $imagePath,
             'sort_order' => $data['sort_order'] ?? 0,
             'is_active' => $request->boolean('is_active'),
         ]);
@@ -158,5 +177,16 @@ class ProductController extends Controller
         $state = $product->is_active ? 'activated' : 'deactivated';
 
         return back()->with('success', "{$product->name} has been {$state}.");
+    }
+
+    private function resolveProductImagePath(StoreProductRequest|UpdateProductRequest $request, ?string $imageUrl): ?string
+    {
+        if ($request->hasFile('image')) {
+            return $this->images->store($request->file('image'), 'products');
+        }
+
+        $trimmed = trim((string) $imageUrl);
+
+        return $trimmed !== '' ? $trimmed : null;
     }
 }

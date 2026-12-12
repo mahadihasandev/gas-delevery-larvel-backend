@@ -24,10 +24,17 @@ class UpdateCategoryRequest extends FormRequest
             'filter_type' => ['required', Rule::in(['all', 'refill', 'package', 'accessory'])],
             'brand_id' => ['nullable', 'integer', 'exists:brands,id'],
             'search_keyword' => ['nullable', 'string', 'max:100'],
-            'image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:4096'],
+            'image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:200'],
             'image_url' => ['nullable', 'string', 'max:500'],
             'sort_order' => ['nullable', 'integer', 'min:0', 'max:9999'],
             'is_active' => ['nullable', 'boolean'],
+        ];
+    }
+
+    public function messages(): array
+    {
+        return [
+            'image.max' => 'ছবি সর্বোচ্চ 200 KB এর কম হতে হবে (Image must be under 200 KB).',
         ];
     }
 }

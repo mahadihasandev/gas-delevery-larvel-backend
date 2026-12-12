@@ -7,6 +7,7 @@ use App\Modules\Catalog\Http\Controllers\Admin\BrandController;
 use App\Modules\Catalog\Http\Controllers\Admin\CategoryController;
 use App\Modules\Catalog\Http\Controllers\Admin\PriceController;
 use App\Modules\Catalog\Http\Controllers\Admin\ProductController;
+use App\Modules\Catalog\Http\Controllers\MediaController;
 use App\Modules\Customer\Http\Controllers\Admin\CustomerController;
 use App\Modules\Dashboard\Http\Controllers\Admin\DashboardController;
 use App\Modules\Employee\Http\Controllers\Admin\EmployeeController;
@@ -17,6 +18,10 @@ use App\Modules\Tracking\Http\Controllers\Admin\TrackingController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', [DashboardController::class, 'root'])->name('root');
+
+// Public cacheable media endpoints for serverless-stored uploaded images
+Route::get('/media/banners/{banner}', [MediaController::class, 'banner'])->name('media.banner');
+Route::get('/media/products/{product}', [MediaController::class, 'product'])->name('media.product');
 
 // Signed email verification link clicked from customer's email inbox
 Route::get('/email/verify/{id}/{hash}', [EmailVerificationController::class, 'verify'])

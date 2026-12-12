@@ -2,16 +2,19 @@
 
 namespace App\Modules\Catalog\Http\Controllers\Admin;
 
+use App\Core\Services\ImageUploadService;
 use App\Http\Controllers\Controller;
 use App\Modules\Catalog\Http\Requests\Admin\StoreBannerRequest;
 use App\Modules\Catalog\Http\Requests\Admin\UpdateBannerRequest;
 use App\Modules\Catalog\Models\Banner;
 use Illuminate\Http\RedirectResponse;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\View\View;
 
 class BannerController extends Controller
 {
+    public function __construct(
+        private readonly ImageUploadService $images,
+    ) {}
     public function index(): View
     {
         $banners = Banner::query()->ordered()->get();
@@ -49,8 +52,8 @@ class BannerController extends Controller
 
         if ($request->hasFile('image') || ! empty($data['image_url'])) {
             $newPath = $this->resolveImagePath($request, $data['image_url'] ?? null);
-            if ($newPath !== $banner->image_path && str_starts_with($banner->image_path, 'storage/banners/')) {
-                Storage::disk('public')->delete(str_replace('storage/', '', $banner->image_path));
+            if ($newPath !== $banner->image_path) {
+                $this->images->delete($banner->image_path, 'storage/banners/');
             }
             $imagePath = $newPath;
         }
@@ -80,9 +83,7 @@ class BannerController extends Controller
 
     public function destroy(Banner $banner): RedirectResponse
     {
-        if (str_starts_with($banner->image_path, 'storage/banners/')) {
-            Storage::disk('public')->delete(str_replace('storage/', '', $banner->image_path));
-        }
+        $this->images->delete($banner->image_path, 'storage/banners/');
 
         $banner->delete();
 
@@ -92,9 +93,7 @@ class BannerController extends Controller
     private function resolveImagePath(StoreBannerRequest|UpdateBannerRequest $request, ?string $imageUrl): string
     {
         if ($request->hasFile('image')) {
-            $stored = $request->file('image')->store('banners', 'public');
-
-            return 'storage/'.$stored;
+            return $this->images->store($request->file('image'), 'banners');
         }
 
         return trim((string) $imageUrl);

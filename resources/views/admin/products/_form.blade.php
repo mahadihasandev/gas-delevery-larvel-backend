@@ -88,4 +88,29 @@
             placeholder="Optional note (e.g. cylinder + gas + regulator)"
         />
     </div>
+
+    <div class="sm:col-span-2 space-y-3 pt-2 border-t border-slate-100">
+        <x-image-cropper-input
+            name="image"
+            label="পণ্যের ছবি (Product Image)"
+            :max-kb="200"
+            aspect="1:1"
+            :existing-url="isset($product) ? $product->imageUrl() : null"
+            hint="যেকোনো ছবি নির্বাচন করে ক্রপ করুন — স্বয়ংক্রিয়ভাবে 200 KB এর নিচে সেভ হবে।"
+        />
+
+        <x-input
+            name="image_url"
+            label="অথবা ছবির লিংক (Or Image URL — Optional)"
+            :value="isset($product) && $product->image_path && ! str_starts_with($product->image_path, 'data:') ? $product->image_path : ''"
+            placeholder="https://... or images/products/..."
+        />
+
+        @if(isset($product) && $product->imageUrl())
+            <label class="inline-flex items-center gap-2 text-xs font-medium text-rose-700 cursor-pointer">
+                <input type="checkbox" name="remove_image" value="1" class="w-4 h-4 rounded border-slate-300 text-rose-600 focus:ring-rose-500" />
+                <span>বর্তমান ছবি মুছে ফেলুন (Remove current product image)</span>
+            </label>
+        @endif
+    </div>
 </div>

@@ -19,6 +19,7 @@ class ProductResource extends JsonResource
             'brand' => $this->whenLoaded('brand', fn () => $this->brand?->name),
             'size_kg' => $this->size_kg,
             'description' => $this->description,
+            'image_url' => $this->imageUrl(),
             'price' => (float) $this->current_price,
             'price_updated_at' => $this->price_updated_at?->toIso8601String(),
         ];

@@ -12,7 +12,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable([
-    'brand_id', 'type', 'name', 'sku', 'size_kg', 'description',
+    'brand_id', 'type', 'name', 'sku', 'size_kg', 'description', 'image_path',
     'current_price', 'price_updated_at', 'is_active', 'sort_order',
 ])]
 class Product extends Model
@@ -50,6 +50,24 @@ class Product extends Model
     public function scopeOrdered(Builder $query): Builder
     {
         return $query->orderBy('type')->orderBy('sort_order')->orderBy('name');
+    }
+
+    public function imageUrl(): ?string
+    {
+        $path = trim((string) ($this->image_path ?? ''));
+        if ($path === '') {
+            return null;
+        }
+
+        if (str_starts_with($path, 'data:')) {
+            return route('media.product', ['product' => $this->id, 'v' => $this->updated_at?->timestamp]);
+        }
+
+        if (str_starts_with($path, 'http://') || str_starts_with($path, 'https://')) {
+            return $path;
+        }
+
+        return url(ltrim($path, '/'));
     }
 
     /** True when today's price has not been confirmed yet (prices change daily). */
