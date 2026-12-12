@@ -86,7 +86,7 @@ class DashboardController extends Controller
         $riderStats = User::query()
             ->riders()
             ->active()
-            ->selectRaw('COUNT(*) as total_riders, COALESCE(SUM(CASE WHEN is_on_duty = 1 THEN 1 ELSE 0 END), 0) as on_duty_count')
+            ->selectRaw('COUNT(*) as total_riders, COALESCE(SUM(CASE WHEN is_on_duty = true THEN 1 ELSE 0 END), 0) as on_duty_count')
             ->first();
 
         $totalCashHeldByRiders = (float) Payment::query()
