@@ -54,6 +54,40 @@ class FcmNotificationService
     }
 
     /**
+     * Broadcast a push notification to all active customers who have registered an FCM device token.
+     *
+     * @param  array<string, scalar|null>  $data
+     * @return int number of customers notified successfully
+     */
+    public function sendToCustomers(
+        string $title,
+        string $body,
+        array $data = [],
+        ?string $channelId = 'gas_delivery_order_updates'
+    ): int {
+        if (! $this->isConfigured()) {
+            return 0;
+        }
+
+        $sentCount = 0;
+
+        User::query()
+            ->customers()
+            ->active()
+            ->whereNotNull('fcm_token')
+            ->where('fcm_token', '!=', '')
+            ->chunkById(100, function ($customers) use ($title, $body, $data, $channelId, &$sentCount): void {
+                foreach ($customers as $customer) {
+                    if ($this->sendToUser($customer, $title, $body, $data, $channelId)) {
+                        $sentCount++;
+                    }
+                }
+            });
+
+        return $sentCount;
+    }
+
+    /**
      * Send a push notification directly to an FCM registration token.
      *
      * @param  array<string, scalar|null>  $data

@@ -5,6 +5,9 @@ namespace Tests\Feature;
 use App\Core\Services\FcmNotificationService;
 use App\Models\User;
 use App\Modules\Auth\Contracts\GoogleIdTokenVerifier;
+use App\Modules\Catalog\Actions\UpdateProductPricesAction;
+use App\Modules\Catalog\Enums\ProductType;
+use App\Modules\Catalog\Models\Product;
 use App\Modules\Customer\Models\Customer;
 use App\Modules\Order\Models\Order;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -184,5 +187,93 @@ class NotificationAndGoogleAuthTest extends TestCase
             ->assertOk()
             ->assertSee('Google Auth')
             ->assertSee('tanvir.google@example.com');
+    }
+
+    public function test_updating_gas_refill_price_sends_fcm_push_to_active_customers_only(): void
+    {
+        Cache::flush();
+
+        $opensslConfig = [
+            'private_key_bits' => 2048,
+            'private_key_type' => OPENSSL_KEYTYPE_RSA,
+        ];
+        foreach ([
+            dirname(PHP_BINARY).'/extras/ssl/openssl.cnf',
+            dirname(PHP_BINARY).'/../extras/ssl/openssl.cnf',
+            'C:/php/extras/ssl/openssl.cnf',
+        ] as $candidate) {
+            if (is_file($candidate)) {
+                $opensslConfig['config'] = $candidate;
+                break;
+            }
+        }
+
+        $keyResource = openssl_pkey_new($opensslConfig);
+        $this->assertNotFalse($keyResource);
+        openssl_pkey_export($keyResource, $privateKeyPem, null, $opensslConfig);
+
+        config()->set('services.firebase.project_id', 'gas-delevery');
+        config()->set('services.firebase.client_email', 'firebase-adminsdk@gas-delevery.iam.gserviceaccount.com');
+        config()->set('services.firebase.private_key', $privateKeyPem);
+
+        Http::fake([
+            'https://oauth2.googleapis.com/token' => Http::response([
+                'access_token' => 'ya29.refill-price-token',
+                'expires_in' => 3600,
+            ], 200),
+            'https://fcm.googleapis.com/v1/projects/gas-delevery/messages:send' => Http::response([
+                'name' => 'projects/gas-delevery/messages/price-1',
+            ], 200),
+        ]);
+
+        $admin = User::factory()->admin()->create();
+        $activeCustomer = User::factory()->customer()->create([
+            'is_active' => true,
+            'fcm_token' => str_repeat('customer_fcm_tok_', 3),
+            'fcm_token_updated_at' => now(),
+        ]);
+        // Rider should NOT receive customer refill price broadcast
+        User::factory()->rider()->create([
+            'is_active' => true,
+            'fcm_token' => str_repeat('rider_fcm_token_', 3),
+            'fcm_token_updated_at' => now(),
+        ]);
+        // Inactive customer should NOT receive broadcast
+        User::factory()->customer()->create([
+            'is_active' => false,
+            'fcm_token' => str_repeat('inactive_cust_tok_', 3),
+            'fcm_token_updated_at' => now(),
+        ]);
+
+        $refill = Product::factory()->create([
+            'type' => ProductType::Refill,
+            'name' => '12kg LPG Refill',
+            'current_price' => 1450,
+            'is_active' => true,
+        ]);
+        $accessory = Product::factory()->create([
+            'type' => ProductType::Accessory,
+            'name' => 'Gas Hose Pipe',
+            'current_price' => 250,
+            'is_active' => true,
+        ]);
+
+        // Updating an accessory price alone should NOT trigger a refill price push
+        app(UpdateProductPricesAction::class)->execute([$accessory->id => 280], $admin);
+        Http::assertNotSent(fn ($req) => str_contains($req->url(), 'messages:send'));
+
+        // Updating a refill price sends ONE FCM v1 push to the active customer
+        app(UpdateProductPricesAction::class)->execute([$refill->id => 1420], $admin);
+
+        Http::assertSent(function ($req) use ($activeCustomer): bool {
+            if (! str_contains($req->url(), 'messages:send')) {
+                return false;
+            }
+            $payload = $req->data();
+
+            return ($payload['message']['token'] ?? null) === $activeCustomer->fcm_token
+                && ($payload['message']['data']['type'] ?? null) === 'refill_price_updated'
+                && str_contains((string) ($payload['message']['notification']['body'] ?? ''), '1,420');
+        });
     }
 }
