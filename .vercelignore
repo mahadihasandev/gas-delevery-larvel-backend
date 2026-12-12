@@ -1,0 +1,15 @@
+/vendor
+/node_modules
+/tests
+/test-results
+/playwright-report
+/storage/logs/*
+.env
+.env.*
+!.env.example
+.neon
+docker/
+Dockerfile
+docker-compose.yml
+docker-compose.sqlite.yml
+DOCKER.md
