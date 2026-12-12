@@ -1,0 +1,102 @@
+<?php
+
+use App\Modules\Auth\Http\Controllers\CustomerAuthController;
+use App\Modules\Auth\Http\Controllers\RiderAuthController;
+use App\Modules\Auth\Http\Controllers\UnifiedAuthController;
+use App\Modules\Catalog\Http\Controllers\ProductController;
+use App\Modules\Customer\Http\Controllers\CustomerProfileController;
+use App\Modules\Order\Http\Controllers\CustomerOrderController;
+use App\Modules\Order\Http\Controllers\RiderOrderController;
+use App\Modules\Rider\Http\Controllers\RiderProfileController;
+use App\Modules\System\Http\Controllers\HealthController;
+use App\Modules\Tracking\Http\Controllers\RiderLocationController;
+use Illuminate\Support\Facades\Route;
+
+/*
+|--------------------------------------------------------------------------
+| API routes: all prefixed with /api
+|--------------------------------------------------------------------------
+| Every response uses the envelope { success, message, data } (+ errors on 422).
+*/
+
+// Liveness probe for the app and load balancers
+Route::get('/health', HealthController::class)->name('api.health');
+
+Route::prefix('v1')->name('api.v1.')->group(function (): void {
+
+    // ---- Public Storefront & Auth ---------------------------------------------
+    Route::get('/catalog', [ProductController::class, 'catalog'])->name('catalog.index');
+
+    // Unified Email + Password login (automatically detects Customer vs Rider)
+    Route::post('/auth/login', [UnifiedAuthController::class, 'login'])
+        ->middleware('throttle:auth')
+        ->name('auth.login');
+
+    // Customer Registration, Login & Google/Firebase Sign-In
+    Route::prefix('customer/auth')->name('customer.auth.')->middleware('throttle:auth')->group(function (): void {
+        Route::post('/register', [CustomerAuthController::class, 'register'])->name('register');
+        Route::post('/login', [CustomerAuthController::class, 'login'])->name('login');
+        Route::post('/google', [CustomerAuthController::class, 'google'])->name('google');
+    });
+
+    // Legacy / direct Rider phone login (kept for backward compatibility)
+    Route::post('/rider/auth/login', [RiderAuthController::class, 'login'])
+        ->middleware('throttle:auth')
+        ->name('rider.login');
+
+    // ---- Customer (token + role:customer) -------------------------------------
+    Route::middleware(['auth:sanctum', 'role:customer'])
+        ->prefix('customer')
+        ->name('customer.')
+        ->group(function (): void {
+            Route::post('/auth/logout', [CustomerAuthController::class, 'logout'])->name('logout');
+            Route::post('/auth/email/resend', [CustomerAuthController::class, 'resendVerification'])
+                ->middleware('throttle:6,1')
+                ->name('verification.resend');
+
+            Route::get('/me', [CustomerProfileController::class, 'me'])->name('me');
+            Route::put('/profile', [CustomerProfileController::class, 'update'])->name('profile.update');
+
+            Route::get('/orders', [CustomerOrderController::class, 'index'])->name('orders.index');
+            Route::post('/orders', [CustomerOrderController::class, 'store'])
+                ->middleware('throttle:orders')
+                ->name('orders.store');
+            Route::get('/orders/{code}', [CustomerOrderController::class, 'show'])->name('orders.show');
+            Route::get('/orders/{code}/tracking', [CustomerOrderController::class, 'tracking'])->name('orders.tracking');
+            Route::post('/orders/{code}/cancel', [CustomerOrderController::class, 'cancel'])->name('orders.cancel');
+        });
+
+    // ---- Rider (token + role:rider) -------------------------------------------
+    Route::middleware(['auth:sanctum', 'role:rider'])
+        ->prefix('rider')
+        ->name('rider.')
+        ->group(function (): void {
+            Route::post('/auth/logout', [RiderAuthController::class, 'logout'])->name('logout');
+
+            Route::get('/me', [RiderProfileController::class, 'me'])->name('me');
+            Route::get('/summary/today', [RiderProfileController::class, 'summary'])->name('summary');
+            Route::post('/duty/start', [RiderProfileController::class, 'startDuty'])->name('duty.start');
+            Route::post('/duty/end', [RiderProfileController::class, 'endDuty'])->name('duty.end');
+
+            Route::post('/locations', [RiderLocationController::class, 'store'])
+                ->middleware('throttle:tracking')
+                ->name('locations.store');
+
+            Route::get('/orders', [RiderOrderController::class, 'index'])->name('orders.index');
+            Route::get('/orders/{code}', [RiderOrderController::class, 'show'])->name('orders.show');
+            Route::post('/orders/{code}/start', [RiderOrderController::class, 'start'])
+                ->middleware('permission:delivery.accept')
+                ->name('orders.start');
+            Route::post('/orders/{code}/reject', [RiderOrderController::class, 'reject'])
+                ->middleware('permission:delivery.accept')
+                ->name('orders.reject');
+            Route::post('/orders/{code}/deliver', [RiderOrderController::class, 'deliver'])
+                ->middleware(['permission:delivery.complete', 'throttle:orders'])
+                ->name('orders.deliver');
+        });
+
+    // ---- Shared (any signed-in user) -------------------------------------------
+    Route::middleware('auth:sanctum')->group(function (): void {
+        Route::get('/products', [ProductController::class, 'index'])->name('products.index');
+    });
+});

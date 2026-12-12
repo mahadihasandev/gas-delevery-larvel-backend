@@ -1,0 +1,61 @@
+# ==============================================================================
+# Lightweight 2-Container Stack (Nginx + PHP 8.4-FPM + SQLite WAL)
+# Ideal for local testing or a single low-RAM VPS without MySQL/Redis.
+# Run: docker compose -f docker-compose.sqlite.yml --env-file .env.docker up -d --build
+# ==============================================================================
+
+services:
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: web
+    restart: unless-stopped
+    ports:
+      - "${APP_PORT:-8000}:80"
+    depends_on:
+      app:
+        condition: service_healthy
+    volumes:
+      - storage_public:/var/www/html/public/storage:ro
+    networks:
+      - gasdelivery_lite
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: app
+    restart: unless-stopped
+    env_file:
+      - path: .env.docker
+        required: false
+    environment:
+      APP_NAME: "${APP_NAME:-GasDelivery}"
+      APP_ENV: "${APP_ENV:-production}"
+      APP_DEBUG: "${APP_DEBUG:-false}"
+      APP_KEY: "${APP_KEY:?Set APP_KEY in .env.docker (run: php artisan key:generate --show)}"
+      APP_URL: "${APP_URL:-http://localhost:8000}"
+      DB_CONNECTION: sqlite
+      DB_DATABASE: /var/www/html/database/data/database.sqlite
+      DB_SQLITE_JOURNAL_MODE: WAL
+      CACHE_STORE: database
+      SESSION_DRIVER: database
+      QUEUE_CONNECTION: sync
+      AUTO_MIGRATE: "${AUTO_MIGRATE:-true}"
+      AUTO_SEED: "${AUTO_SEED:-true}"
+    volumes:
+      - sqlite_data:/var/www/html/database/data
+      - storage_public:/var/www/html/storage/app/public
+      - storage_logs:/var/www/html/storage/logs
+    networks:
+      - gasdelivery_lite
+
+volumes:
+  sqlite_data:
+  storage_public:
+  storage_logs:
+
+networks:
+  gasdelivery_lite:
+    driver: bridge
