@@ -27,7 +27,7 @@ class UnifiedAuthController extends Controller
         $password = (string) $request->validated('password');
         $deviceName = (string) $request->validated('device_name');
 
-        $user = User::query()->where('email', $email)->first();
+        $user = User::query()->with('customerProfile')->where('email', $email)->first();
 
         if ($user === null || ! Hash::check($password, $user->password)) {
             throw ValidationException::withMessages([
@@ -48,22 +48,35 @@ class UnifiedAuthController extends Controller
         }
 
         $ability = $user->role->value;
-        $user->tokens()->where('name', $deviceName)->delete();
         $token = $user->createToken($deviceName, [$ability], now()->addMinutes((int) config('sanctum.expiration')));
-        $user->forceFill(['last_login_at' => now()])->save();
+        $newTokenId = $token->accessToken->getKey();
 
         $lat = $request->validated('lat');
         $lng = $request->validated('lng');
         $address = $request->validated('address');
         $area = $request->validated('area');
 
+        // Run non-critical housekeeping (pruning older device tokens & last_login_at) after response flushes
+        defer(static function () use ($user, $deviceName, $newTokenId, $lat, $lng): void {
+            $user->tokens()
+                ->where('name', $deviceName)
+                ->where('id', '!=', $newTokenId)
+                ->delete();
+
+            $updates = ['last_login_at' => now()];
+            if ($user->isRider() && $lat !== null && $lng !== null) {
+                $updates['last_lat'] = $lat;
+                $updates['last_lng'] = $lng;
+                $updates['last_location_at'] = now();
+            }
+            $user->forceFill($updates)->saveQuietly();
+        });
+
         if ($user->isRider()) {
             if ($lat !== null && $lng !== null) {
-                $user->update([
-                    'last_lat' => $lat,
-                    'last_lng' => $lng,
-                    'last_location_at' => now(),
-                ]);
+                $user->last_lat = $lat;
+                $user->last_lng = $lng;
+                $user->last_location_at = now();
             }
 
             return $this->success([
@@ -76,8 +89,6 @@ class UnifiedAuthController extends Controller
             ], 'Welcome back, '.$user->name.'!');
         }
 
-        $user->load('customerProfile');
-
         if ($lat !== null && $lng !== null && $user->customerProfile !== null) {
             $profileUpdates = [
                 'lat' => $lat,
@@ -89,7 +100,8 @@ class UnifiedAuthController extends Controller
             if (! empty($area)) {
                 $profileUpdates['area'] = $area;
             }
-            $user->customerProfile->update($profileUpdates);
+            $user->customerProfile->fill($profileUpdates);
+            defer(static fn () => $user->customerProfile->saveQuietly());
         }
 
         return $this->success([

@@ -86,7 +86,7 @@ class CustomerAuthController extends Controller
     public function login(CustomerLoginRequest $request): JsonResponse
     {
         $data = $request->validated();
-        $user = User::query()->customers()->where('email', $data['email'])->first();
+        $user = User::query()->customers()->with('customerProfile')->where('email', $data['email'])->first();
 
         if ($user === null || ! Hash::check($data['password'], $user->password)) {
             throw ValidationException::withMessages([
@@ -100,8 +100,7 @@ class CustomerAuthController extends Controller
             ]);
         }
 
-        $user->forceFill(['last_login_at' => now()])->save();
-        $user->load('customerProfile');
+        defer(static fn () => $user->forceFill(['last_login_at' => now()])->saveQuietly());
 
         return $this->issueTokenResponse($user, $data['device_name'], 'Welcome back, '.$user->name.'!');
     }
@@ -111,65 +110,64 @@ class CustomerAuthController extends Controller
         $data = $request->validated();
         $claims = $verifier->verify($data['id_token']);
 
-        $user = DB::transaction(function () use ($claims, $data): User {
-            $user = User::query()
-                ->where('google_id', $claims['sub'])
-                ->orWhere('email', $claims['email'])
-                ->first();
+        $user = User::query()
+            ->with('customerProfile')
+            ->where('google_id', $claims['sub'])
+            ->orWhere('email', $claims['email'])
+            ->first();
 
-            if ($user !== null) {
-                if (! $user->isCustomer()) {
-                    throw ValidationException::withMessages([
-                        'id_token' => 'This email belongs to a staff account. Use the staff login instead.',
-                    ]);
-                }
-
-                $updates = [
-                    'auth_provider' => 'google',
-                    'last_login_at' => now(),
-                ];
-                if ($user->google_id === null) {
-                    $updates['google_id'] = $claims['sub'];
-                }
-                if (! empty($claims['picture'])) {
-                    $updates['google_avatar_url'] = $claims['picture'];
-                }
-                if (! $user->hasVerifiedEmail()) {
-                    $updates['email_verified_at'] = now();
-                }
-                $user->forceFill($updates)->save();
-            } else {
-                $user = User::create([
-                    'name' => $claims['name'] ?: Str::before($claims['email'], '@'),
-                    'email' => $claims['email'],
-                    'phone' => $data['phone'] ?? null,
-                    'google_id' => $claims['sub'],
-                    'auth_provider' => 'google',
-                    'google_avatar_url' => $claims['picture'] ?? null,
-                    'last_login_at' => now(),
-                    'password' => Str::random(32),
-                    'role' => UserRole::Customer,
+        if ($user !== null) {
+            if (! $user->isCustomer()) {
+                throw ValidationException::withMessages([
+                    'id_token' => 'This email belongs to a staff account. Use the staff login instead.',
                 ]);
-                $user->forceFill(['email_verified_at' => now()])->save();
-
-                if (! empty($data['phone'])) {
-                    Customer::updateOrCreate(
-                        ['phone' => $data['phone']],
-                        ['user_id' => $user->id, 'name' => $user->name, 'address' => '']
-                    );
-                }
             }
 
-            return $user;
-        });
+            if (! $user->is_active) {
+                throw ValidationException::withMessages([
+                    'id_token' => 'Your account has been deactivated.',
+                ]);
+            }
 
-        if (! $user->is_active) {
-            throw ValidationException::withMessages([
-                'id_token' => 'Your account has been deactivated.',
+            $updates = [
+                'auth_provider' => 'google',
+                'last_login_at' => now(),
+            ];
+            if ($user->google_id === null) {
+                $updates['google_id'] = $claims['sub'];
+            }
+            if (! empty($claims['picture']) && $user->google_avatar_url !== $claims['picture']) {
+                $updates['google_avatar_url'] = $claims['picture'];
+            }
+            if (! $user->hasVerifiedEmail()) {
+                $updates['email_verified_at'] = now();
+            }
+            $user->forceFill($updates);
+            defer(static fn () => $user->saveQuietly());
+        } else {
+            $user = new User([
+                'name' => $claims['name'] ?: Str::before($claims['email'], '@'),
+                'email' => $claims['email'],
+                'phone' => $data['phone'] ?? null,
+                'google_id' => $claims['sub'],
+                'auth_provider' => 'google',
+                'google_avatar_url' => $claims['picture'] ?? null,
+                'last_login_at' => now(),
+                'password' => Str::random(32),
+                'role' => UserRole::Customer,
             ]);
-        }
+            $user->email_verified_at = now();
+            $user->save();
 
-        $user->load('customerProfile');
+            $customer = null;
+            if (! empty($data['phone'])) {
+                $customer = Customer::updateOrCreate(
+                    ['phone' => $data['phone']],
+                    ['user_id' => $user->id, 'name' => $user->name, 'address' => '']
+                );
+            }
+            $user->setRelation('customerProfile', $customer);
+        }
 
         return $this->issueTokenResponse($user, $data['device_name'], 'Signed in with Google.');
     }
@@ -204,10 +202,15 @@ class CustomerAuthController extends Controller
         int $status = 200,
         bool $pruneExistingTokens = true
     ): JsonResponse {
-        if ($pruneExistingTokens) {
-            $user->tokens()->where('name', $deviceName)->delete();
-        }
         $token = $user->createToken($deviceName, ['customer'], now()->addMinutes((int) config('sanctum.expiration')));
+        if ($pruneExistingTokens) {
+            $newTokenId = $token->accessToken->getKey();
+            defer(static fn () => $user->tokens()
+                ->where('name', $deviceName)
+                ->where('id', '!=', $newTokenId)
+                ->delete()
+            );
+        }
 
         return $this->success([
             'token' => $token->plainTextToken,
