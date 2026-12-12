@@ -7,11 +7,34 @@
 @endphp
 
 @section('content')
+    <div x-data="{
+        hideAmounts: localStorage.getItem('gd_hide_amounts') === '1',
+        toggleAmounts() {
+            this.hideAmounts = !this.hideAmounts;
+            localStorage.setItem('gd_hide_amounts', this.hideAmounts ? '1' : '0');
+        }
+    }">
     <x-page-header
         title="অপারেশন ওভারভিউ (Operations Overview)"
         subtitle="আজকের ডেলিভারি, আয়, হাতে থাকা নগদ এবং রাইডারদের লাইভ অবস্থানের চিত্র।"
     >
         <x-slot:actions>
+            <button
+                type="button"
+                x-on:click="toggleAmounts()"
+                :title="hideAmounts ? 'হিসাব দেখান (Show amounts)' : 'হিসাব লুকান (Hide amounts)'"
+                :aria-label="hideAmounts ? 'Show financial amounts' : 'Hide financial amounts'"
+                class="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#0F2942] shadow-xs hover:bg-slate-50 hover:border-slate-300 transition cursor-pointer"
+            >
+                <svg x-show="!hideAmounts" class="w-4 h-4 text-[#E65100]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z" />
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                </svg>
+                <svg x-show="hideAmounts" x-cloak class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M3.98 8.223A10.477 10.477 0 001.934 12C3.226 16.338 7.244 19.5 12 19.5c.993 0 1.953-.138 2.863-.395M6.228 6.228A10.45 10.45 0 0112 4.5c4.756 0 8.773 3.162 10.065 7.498a10.523 10.523 0 01-4.293 5.774M6.228 6.228L3 3m3.228 3.228l3.65 3.65m7.894 7.894L21 21m-3.228-3.228l-3.65-3.65m0 0a3 3 0 10-4.243-4.243m4.242 4.242L9.88 9.88" />
+                </svg>
+                <span x-text="hideAmounts ? 'দেখান (Show)' : 'লুকান (Hide)'">লুকান (Hide)</span>
+            </button>
             @if(auth()->user()->hasPermission('prices.manage'))
                 <x-button :href="route('admin.prices.index')" variant="outline" size="sm">
                     দৈনিক দাম আপডেট (Daily Prices)
@@ -68,6 +91,7 @@
             :value="Money::format($revenueToday)"
             :raw-value="$revenueToday"
             :is-money="true"
+            :hideable="true"
             :hint="$deliveredCountToday . ' টি অর্ডার আজ ডেলিভারি হয়েছে (Delivered)'"
             tone="orange"
             :href="route('admin.orders.index', ['status' => 'delivered', 'date' => now()->toDateString()])"
@@ -106,13 +130,15 @@
             <div class="mt-2.5 grid grid-cols-2 gap-3">
                 <div class="rounded-lg bg-slate-50 px-3 py-2">
                     <span class="block text-[11px] font-medium text-slate-500">নগদ (Cash)</span>
-                    <span class="text-base font-bold text-[#0F2942] tabular-nums">{{ Money::format($cashCollectedToday) }}</span>
+                    <span x-show="!hideAmounts" class="text-base font-bold text-[#0F2942] tabular-nums">{{ Money::format($cashCollectedToday) }}</span>
+                    <span x-show="hideAmounts" x-cloak class="text-base font-bold text-slate-400 tracking-widest">৳ ••••</span>
                 </div>
                 <div class="rounded-lg bg-pink-50/70 px-3 py-2">
                     <span class="block text-[11px] font-medium text-pink-700">বিকাশ যাচাইকৃত (bKash)</span>
-                    <span class="text-base font-bold text-[#0F2942] tabular-nums">{{ Money::format($bkashVerifiedToday) }}</span>
+                    <span x-show="!hideAmounts" class="text-base font-bold text-[#0F2942] tabular-nums">{{ Money::format($bkashVerifiedToday) }}</span>
+                    <span x-show="hideAmounts" x-cloak class="text-base font-bold text-slate-400 tracking-widest">৳ ••••</span>
                     @if($bkashPendingToday > 0)
-                        <span class="block text-[10px] text-amber-700 font-medium">+{{ Money::format($bkashPendingToday) }} pending</span>
+                        <span x-show="!hideAmounts" class="block text-[10px] text-amber-700 font-medium">+{{ Money::format($bkashPendingToday) }} pending</span>
                     @endif
                 </div>
             </div>
@@ -153,6 +179,7 @@
             :value="Money::format($totalCashHeldByRiders)"
             :raw-value="$totalCashHeldByRiders"
             :is-money="true"
+            :hideable="true"
             :hint="$totalCashHeldByRiders > 0 ? 'অফিসে জমার অপেক্ষায় (Unsettled)' : 'সব নগদ জমা সম্পন্ন'"
             :tone="$totalCashHeldByRiders > 0 ? 'orange' : 'emerald'"
             :href="route('admin.riders.index')"
@@ -331,5 +358,6 @@
             </x-card>
         </div>
         @endif
+    </div>
     </div>
 @endsection

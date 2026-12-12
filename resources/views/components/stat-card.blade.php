@@ -3,6 +3,7 @@
     'value' => '0',
     'rawValue' => null,
     'isMoney' => false,
+    'hideable' => false,
     'hint' => null,
     'href' => null,
     'tone' => 'navy',
@@ -30,7 +31,21 @@
         <div class="min-w-0">
             <p class="text-xs font-medium uppercase tracking-wider text-slate-500">{{ $label }}</p>
             <p class="mt-2 text-2xl font-bold tracking-tight text-[#0F2942] tabular-nums">
-                @if($rawValue !== null)
+                @if($hideable)
+                    <span x-show="!hideAmounts">
+                        @if($rawValue !== null)
+                            <span
+                                x-data="countUp({{ (float) $rawValue }}, {{ $isMoney ? 'true' : 'false' }}, '{{ config('gasdelivery.currency_symbol', '৳') }}')"
+                                x-text="display"
+                            >{{ $value }}</span>
+                        @else
+                            {{ $value }}
+                        @endif
+                    </span>
+                    <span x-show="hideAmounts" x-cloak class="tracking-widest text-slate-400">
+                        {{ config('gasdelivery.currency_symbol', '৳') }} •••••
+                    </span>
+                @elseif($rawValue !== null)
                     <span
                         x-data="countUp({{ (float) $rawValue }}, {{ $isMoney ? 'true' : 'false' }}, '{{ config('gasdelivery.currency_symbol', '৳') }}')"
                         x-text="display"
