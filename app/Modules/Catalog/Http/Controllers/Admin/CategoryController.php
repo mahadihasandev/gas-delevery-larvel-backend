@@ -2,18 +2,21 @@
 
 namespace App\Modules\Catalog\Http\Controllers\Admin;
 
+use App\Core\Services\ImageUploadService;
 use App\Http\Controllers\Controller;
 use App\Modules\Catalog\Http\Requests\Admin\StoreCategoryRequest;
 use App\Modules\Catalog\Http\Requests\Admin\UpdateCategoryRequest;
 use App\Modules\Catalog\Models\Brand;
 use App\Modules\Catalog\Models\Category;
 use Illuminate\Http\RedirectResponse;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\View\View;
 
 class CategoryController extends Controller
 {
+    public function __construct(
+        private readonly ImageUploadService $images,
+    ) {}
     public function index(): View
     {
         $categories = Category::query()
@@ -65,8 +68,8 @@ class CategoryController extends Controller
 
         if ($request->hasFile('image') || ! empty($data['image_url'])) {
             $newPath = $this->resolveImagePath($request, $data['image_url'] ?? null);
-            if ($newPath !== $category->image_path && $category->image_path && str_starts_with($category->image_path, 'storage/categories/')) {
-                Storage::disk('public')->delete(str_replace('storage/', '', $category->image_path));
+            if ($newPath !== $category->image_path) {
+                $this->images->delete($category->image_path, 'storage/categories/');
             }
             $imagePath = $newPath;
         }
@@ -100,9 +103,7 @@ class CategoryController extends Controller
 
     public function destroy(Category $category): RedirectResponse
     {
-        if ($category->image_path && str_starts_with($category->image_path, 'storage/categories/')) {
-            Storage::disk('public')->delete(str_replace('storage/', '', $category->image_path));
-        }
+        $this->images->delete($category->image_path, 'storage/categories/');
 
         $category->delete();
 
@@ -112,9 +113,7 @@ class CategoryController extends Controller
     private function resolveImagePath(StoreCategoryRequest|UpdateCategoryRequest $request, ?string $imageUrl): ?string
     {
         if ($request->hasFile('image')) {
-            $stored = $request->file('image')->store('categories', 'public');
-
-            return 'storage/'.$stored;
+            return $this->images->store($request->file('image'), 'categories');
         }
 
         $trimmed = trim((string) $imageUrl);

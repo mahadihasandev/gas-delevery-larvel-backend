@@ -53,7 +53,7 @@ class ProductController extends Controller
             $query->where('brand_id', (int) $brandId);
         }
 
-        $products = $query->ordered()->paginate(15)->withQueryString();
+        $products = $query->latest('id')->paginate(30)->withQueryString();
         $brands = Brand::query()->orderBy('name')->get(['id', 'name', 'is_active']);
 
         return view('admin.products.index', [

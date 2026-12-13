@@ -51,97 +51,17 @@
                     @endphp
 
                     <x-card :title="$type->label()" :subtitle="$items->count() . ' active ' . ($items->count() === 1 ? 'item' : 'items')" :padding="false">
-                        {{-- Desktop table --}}
-                        <div class="hidden md:block overflow-x-auto">
-                            <table class="min-w-full divide-y divide-slate-100 text-sm">
-                                <thead class="bg-slate-50/80 text-xs font-semibold uppercase tracking-wider text-slate-500">
-                                    <tr>
-                                        <th class="px-5 py-3 text-left">পণ্য (Product)</th>
-                                        <th class="px-4 py-3 text-left">অবস্থা (Status)</th>
-                                        <th class="px-4 py-3 text-right">পূর্বের দাম (Previous)</th>
-                                        <th class="px-4 py-3 text-left w-52">আজকের দাম (Today's Price {{ config('gasdelivery.currency_symbol') }})</th>
-                                        <th class="px-5 py-3 text-right">ইতিহাস (History)</th>
-                                    </tr>
-                                </thead>
-                                <tbody class="divide-y divide-slate-100 bg-white">
-                                    @foreach($items as $product)
-                                        @php
-                                            $isStale = $product->isPriceStale();
-                                            $latestHistory = $product->prices->first();
-                                            $previousPrice = $isStale
-                                                ? $product->current_price
-                                                : ($latestHistory?->previous_price ?? $product->current_price);
-                                            $inputValue = old('prices.'.$product->id, (float) $product->current_price);
-                                        @endphp
-                                        <tr @class([
-                                            'transition',
-                                            'bg-amber-50/60 hover:bg-amber-50' => $isStale,
-                                            'hover:bg-slate-50/70' => ! $isStale,
-                                        ])>
-                                            <td class="px-5 py-3.5">
-                                                <div class="font-semibold text-[#0F2942]">
-                                                    {{ $product->brand ? $product->brand->name.' ' : '' }}{{ $product->name }}
-                                                </div>
-                                                <div class="text-xs text-slate-500 flex items-center gap-2 mt-0.5">
-                                                    <span class="font-mono">{{ $product->sku }}</span>
-                                                    @if($product->size_kg)
-                                                        <span>· {{ rtrim(rtrim((string) $product->size_kg, '0'), '.') }} kg</span>
-                                                    @endif
-                                                </div>
-                                            </td>
-                                            <td class="px-4 py-3.5 whitespace-nowrap">
-                                                @if($isStale)
-                                                    <x-badge color="amber" size="xs" :dot="true">Not updated today</x-badge>
-                                                @else
-                                                    <x-badge color="emerald" size="xs" :dot="true">Updated {{ $product->price_updated_at->format('h:i A') }}</x-badge>
-                                                @endif
-                                            </td>
-                                            <td class="px-4 py-3.5 whitespace-nowrap text-right text-slate-600 tabular-nums font-medium">
-                                                {{ Money::format($previousPrice) }}
-                                            </td>
-                                            <td class="px-4 py-3.5">
-                                                <div class="relative flex items-center">
-                                                    <span class="inline-flex items-center px-2.5 py-1.5 text-xs font-semibold text-slate-500 bg-slate-50 border border-r-0 border-slate-300 rounded-l-xl">
-                                                        {{ config('gasdelivery.currency_symbol') }}
-                                                    </span>
-                                                    <input
-                                                        type="number"
-                                                        step="0.01"
-                                                        min="0.01"
-                                                        name="prices[{{ $product->id }}]"
-                                                        value="{{ $inputValue }}"
-                                                        required
-                                                        aria-label="Today's price for {{ $product->name }}"
-                                                        @class([
-                                                            'block w-full rounded-r-xl text-sm font-semibold text-[#0F2942] bg-white border px-3 py-1.5 tabular-nums focus:outline-none focus:ring-2',
-                                                            'border-rose-400 focus:border-rose-500 focus:ring-rose-500/20' => $errors->has('prices.'.$product->id),
-                                                            'border-amber-300 focus:border-[#E65100] focus:ring-[#E65100]/20' => ! $errors->has('prices.'.$product->id) && $isStale,
-                                                            'border-slate-300 focus:border-[#E65100] focus:ring-[#E65100]/20' => ! $errors->has('prices.'.$product->id) && ! $isStale,
-                                                        ])
-                                                    />
-                                                </div>
-                                                @error('prices.'.$product->id)
-                                                    <p class="mt-1 text-xs text-rose-600">{{ $message }}</p>
-                                                @enderror
-                                            </td>
-                                            <td class="px-5 py-3.5 whitespace-nowrap text-right">
-                                                <button
-                                                    type="button"
-                                                    x-data
-                                                    x-on:click="$dispatch('open-modal', 'price-history-{{ $product->id }}')"
-                                                    class="text-xs font-semibold text-[#0F2942] hover:text-[#E65100] cursor-pointer"
-                                                >
-                                                    History ({{ $product->prices->count() }})
-                                                </button>
-                                            </td>
-                                        </tr>
-                                    @endforeach
-                                </tbody>
-                            </table>
+                        {{-- Desktop column header --}}
+                        <div class="hidden md:grid md:grid-cols-12 md:items-center gap-3 px-5 py-3 bg-slate-50/80 border-b border-slate-100 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                            <div class="col-span-4">পণ্য (Product)</div>
+                            <div class="col-span-2">অবস্থা (Status)</div>
+                            <div class="col-span-2 text-right">পূর্বের দাম (Previous)</div>
+                            <div class="col-span-3">আজকের দাম (Today's Price {{ config('gasdelivery.currency_symbol') }})</div>
+                            <div class="col-span-1 text-right">ইতিহাস</div>
                         </div>
 
-                        {{-- Mobile stacked cards --}}
-                        <div class="md:hidden divide-y divide-slate-100">
+                        {{-- Single unified responsive list (EXACTLY ONE input per product — never duplicated!) --}}
+                        <div class="divide-y divide-slate-100 bg-white">
                             @foreach($items as $product)
                                 @php
                                     $isStale = $product->isPriceStale();
@@ -151,33 +71,88 @@
                                         : ($latestHistory?->previous_price ?? $product->current_price);
                                     $inputValue = old('prices.'.$product->id, (float) $product->current_price);
                                 @endphp
-                                <div @class(['p-4 space-y-3', 'bg-amber-50/60' => $isStale])>
-                                    <div class="flex items-start justify-between gap-2">
-                                        <div>
-                                            <p class="font-semibold text-sm text-[#0F2942]">
+                                <div @class([
+                                    'p-4 md:px-5 md:py-3.5 grid grid-cols-1 md:grid-cols-12 md:items-center gap-3 transition',
+                                    'bg-amber-50/60 hover:bg-amber-50' => $isStale,
+                                    'hover:bg-slate-50/70' => ! $isStale,
+                                ])>
+                                    {{-- Product info --}}
+                                    <div class="md:col-span-4 min-w-0">
+                                        <div class="flex items-start justify-between gap-2 md:block">
+                                            <div class="font-semibold text-sm text-[#0F2942]">
                                                 {{ $product->brand ? $product->brand->name.' ' : '' }}{{ $product->name }}
-                                            </p>
-                                            <p class="text-xs text-slate-500 mt-0.5">Prev: {{ Money::format($previousPrice) }}</p>
+                                            </div>
+                                            <div class="md:hidden shrink-0">
+                                                @if($isStale)
+                                                    <x-badge color="amber" size="xs" :dot="true">Not updated</x-badge>
+                                                @else
+                                                    <x-badge color="emerald" size="xs" :dot="true">Confirmed</x-badge>
+                                                @endif
+                                            </div>
                                         </div>
+                                        <div class="text-xs text-slate-500 flex flex-wrap items-center gap-2 mt-0.5">
+                                            <span class="font-mono">{{ $product->sku }}</span>
+                                            @if($product->size_kg)
+                                                <span>· {{ rtrim(rtrim((string) $product->size_kg, '0'), '.') }} kg</span>
+                                            @endif
+                                            <span class="md:hidden">· Prev: {{ Money::format($previousPrice) }}</span>
+                                        </div>
+                                    </div>
+
+                                    {{-- Desktop Status --}}
+                                    <div class="hidden md:block md:col-span-2 whitespace-nowrap">
                                         @if($isStale)
-                                            <x-badge color="amber" size="xs">Not updated today</x-badge>
+                                            <x-badge color="amber" size="xs" :dot="true">Not updated today</x-badge>
                                         @else
-                                            <x-badge color="emerald" size="xs">Confirmed</x-badge>
+                                            <x-badge color="emerald" size="xs" :dot="true">Updated {{ $product->price_updated_at->format('h:i A') }}</x-badge>
                                         @endif
                                     </div>
-                                    <div class="flex items-center gap-3">
-                                        <input
-                                            type="number"
-                                            step="0.01"
-                                            min="0.01"
-                                            name="prices[{{ $product->id }}]"
-                                            value="{{ $inputValue }}"
-                                            required
-                                            class="flex-1 rounded-xl text-sm font-semibold text-[#0F2942] bg-white border border-slate-300 px-3 py-2 tabular-nums"
-                                        />
-                                        <a href="{{ route('admin.prices.history', $product) }}" class="text-xs font-semibold text-[#E65100] shrink-0">
+
+                                    {{-- Desktop Previous Price --}}
+                                    <div class="hidden md:block md:col-span-2 whitespace-nowrap text-right text-sm text-slate-600 tabular-nums font-medium">
+                                        {{ Money::format($previousPrice) }}
+                                    </div>
+
+                                    {{-- Single Price Input (Shared cleanly by Desktop & Mobile) --}}
+                                    <div class="md:col-span-3 flex items-center gap-3 md:block">
+                                        <div class="relative flex items-center flex-1">
+                                            <span class="inline-flex items-center px-2.5 py-1.5 text-xs font-semibold text-slate-500 bg-slate-50 border border-r-0 border-slate-300 rounded-l-xl">
+                                                {{ config('gasdelivery.currency_symbol') }}
+                                            </span>
+                                            <input
+                                                type="number"
+                                                step="0.01"
+                                                min="0.01"
+                                                name="prices[{{ $product->id }}]"
+                                                value="{{ $inputValue }}"
+                                                required
+                                                aria-label="Today's price for {{ $product->name }}"
+                                                @class([
+                                                    'block w-full rounded-r-xl text-sm font-semibold text-[#0F2942] bg-white border px-3 py-1.5 tabular-nums focus:outline-none focus:ring-2',
+                                                    'border-rose-400 focus:border-rose-500 focus:ring-rose-500/20' => $errors->has('prices.'.$product->id),
+                                                    'border-amber-300 focus:border-[#E65100] focus:ring-[#E65100]/20' => ! $errors->has('prices.'.$product->id) && $isStale,
+                                                    'border-slate-300 focus:border-[#E65100] focus:ring-[#E65100]/20' => ! $errors->has('prices.'.$product->id) && ! $isStale,
+                                                ])
+                                            />
+                                        </div>
+                                        <a href="{{ route('admin.prices.history', $product) }}" class="md:hidden text-xs font-semibold text-[#E65100] shrink-0">
                                             History
                                         </a>
+                                        @error('prices.'.$product->id)
+                                            <p class="mt-1 text-xs text-rose-600">{{ $message }}</p>
+                                        @enderror
+                                    </div>
+
+                                    {{-- Desktop History Button --}}
+                                    <div class="hidden md:block md:col-span-1 whitespace-nowrap text-right">
+                                        <button
+                                            type="button"
+                                            x-data
+                                            x-on:click="$dispatch('open-modal', 'price-history-{{ $product->id }}')"
+                                            class="text-xs font-semibold text-[#0F2942] hover:text-[#E65100] cursor-pointer"
+                                        >
+                                            History ({{ $product->prices->count() }})
+                                        </button>
                                     </div>
                                 </div>
                             @endforeach

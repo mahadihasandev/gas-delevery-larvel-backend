@@ -4,6 +4,7 @@ namespace App\Modules\Catalog\Http\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Modules\Catalog\Models\Banner;
+use App\Modules\Catalog\Models\Category;
 use App\Modules\Catalog\Models\Product;
 use Illuminate\Http\Response;
 
@@ -21,6 +22,11 @@ class MediaController extends Controller
     public function product(Product $product): Response
     {
         return $this->serveDataUri($product->image_path);
+    }
+
+    public function category(Category $category): Response
+    {
+        return $this->serveDataUri($category->image_path);
     }
 
     private function serveDataUri(?string $path): Response

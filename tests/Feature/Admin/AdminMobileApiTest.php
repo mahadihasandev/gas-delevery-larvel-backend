@@ -245,7 +245,50 @@ class AdminMobileApiTest extends TestCase
 
         $this->assertEquals(1490.0, (float) $product->fresh()->current_price);
 
-        // 7. Live tracking & customers directory
+        // 7. Products CRUD (list, create, update price/fields, toggle)
+        $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/admin/products')
+            ->assertOk()
+            ->assertJsonCount(1, 'data.products')
+            ->assertJsonCount(1, 'data.brands');
+
+        $created = $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/admin/products', [
+                'brand_id' => $brand->id,
+                'type' => 'refill',
+                'name' => '35kg Commercial Refill',
+                'size_kg' => 35,
+                'current_price' => 3950,
+            ])
+            ->assertCreated()
+            ->assertJsonPath('data.name', '35kg Commercial Refill');
+
+        $newProductId = $created->json('data.id');
+
+        $this->actingAs($admin, 'sanctum')
+            ->putJson("/api/v1/admin/products/{$newProductId}", [
+                'brand_id' => $brand->id,
+                'type' => 'refill',
+                'name' => '35kg Commercial Refill Pro',
+                'size_kg' => 35,
+                'current_price' => 4100,
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.current_price', 4100);
+
+        $this->actingAs($admin, 'sanctum')
+            ->patchJson("/api/v1/admin/products/{$newProductId}/toggle")
+            ->assertOk()
+            ->assertJsonPath('data.is_active', false);
+
+        // 7b. Web Prices page must render EXACTLY ONE input per product (never duplicate mobile/desktop inputs)
+        $pricesHtml = $this->actingAs($admin)
+            ->get('/admin/prices')
+            ->assertOk()
+            ->getContent();
+        $this->assertSame(1, substr_count($pricesHtml, 'name="prices['.$product->id.']"'));
+
+        // 8. Live tracking & customers directory
         $this->actingAs($admin, 'sanctum')
             ->getJson('/api/v1/admin/tracking')
             ->assertOk()

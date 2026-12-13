@@ -149,11 +149,20 @@
                 @foreach($products as $product)
                     <div class="p-4 space-y-2.5">
                         <div class="flex items-start justify-between gap-2">
-                            <div>
-                                <p class="font-semibold text-sm text-[#0F2942]">{{ $product->name }}</p>
-                                <p class="text-xs text-slate-500">{{ $product->brand?->name ?? 'No brand' }} · {{ $product->type->label() }}</p>
+                            <div class="flex items-center gap-3 min-w-0">
+                                @if($product->imageUrl())
+                                    <img
+                                        src="{{ $product->imageUrl() }}"
+                                        alt="{{ $product->name }}"
+                                        class="w-10 h-10 rounded-lg object-cover border border-slate-200 bg-slate-50 shrink-0"
+                                    />
+                                @endif
+                                <div class="min-w-0">
+                                    <p class="font-semibold text-sm text-[#0F2942] truncate">{{ $product->name }}</p>
+                                    <p class="text-xs text-slate-500">{{ $product->brand?->name ?? 'No brand' }} · {{ $product->type->label() }}</p>
+                                </div>
                             </div>
-                            <span class="font-bold text-sm text-[#0F2942] tabular-nums">{{ Money::format($product->current_price) }}</span>
+                            <span class="font-bold text-sm text-[#0F2942] tabular-nums shrink-0">{{ Money::format($product->current_price) }}</span>
                         </div>
                         <div class="flex items-center justify-between gap-2 pt-1">
                             <x-badge :color="$product->is_active ? 'emerald' : 'slate'" size="xs">

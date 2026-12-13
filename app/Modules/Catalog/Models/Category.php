@@ -85,6 +85,10 @@ class Category extends Model
             return null;
         }
 
+        if (str_starts_with($this->image_path, 'data:')) {
+            return route('media.category', ['category' => $this->id, 'v' => $this->updated_at?->timestamp]);
+        }
+
         if (str_starts_with($this->image_path, 'http://') || str_starts_with($this->image_path, 'https://')) {
             return $this->image_path;
         }

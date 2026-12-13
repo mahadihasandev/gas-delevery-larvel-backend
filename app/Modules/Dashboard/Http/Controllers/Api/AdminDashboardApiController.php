@@ -4,11 +4,15 @@ namespace App\Modules\Dashboard\Http\Controllers\Api;
 
 use App\Core\Exceptions\BusinessRuleException;
 use App\Core\Http\Concerns\ApiResponses;
+use App\Core\Support\CacheKeys;
 use App\Core\Support\Money;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Modules\Catalog\Actions\UpdateProductPricesAction;
+use App\Modules\Catalog\Enums\ProductType;
+use App\Modules\Catalog\Models\Brand;
 use App\Modules\Catalog\Models\Product;
+use App\Modules\Catalog\Models\ProductPrice;
 use App\Modules\Customer\Models\Customer;
 use App\Modules\Order\Actions\AssignRiderAction;
 use App\Modules\Order\Actions\CancelOrderAction;
@@ -23,6 +27,10 @@ use App\Modules\Rider\Actions\SettleRiderCashAction;
 use App\Modules\Auth\Http\Resources\AdminProfileResource;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 /**
  * Mobile Dashboard REST API for signed-in Admin and Manager accounts.
@@ -503,5 +511,176 @@ class AdminDashboardApiController extends Controller
                 'last_login_at' => $customer->user?->last_login_at?->toIso8601String(),
             ])->values()->all()
         );
+    }
+
+    public function products(Request $request): JsonResponse
+    {
+        $search = trim((string) $request->query('search', ''));
+
+        $query = Product::query()
+            ->with('brand:id,name')
+            ->latest('id');
+
+        if ($search !== '') {
+            $like = '%'.$search.'%';
+            $query->where(function ($q) use ($like): void {
+                $q->where('name', 'like', $like)
+                    ->orWhere('sku', 'like', $like)
+                    ->orWhereHas('brand', fn ($bq) => $bq->where('name', 'like', $like));
+            });
+        }
+
+        $products = $query->limit(100)->get();
+        $brands = Brand::query()->where('is_active', true)->orderBy('name')->get(['id', 'name']);
+
+        return $this->success([
+            'products' => $products->map(fn (Product $product): array => $this->serializeAdminProduct($product))->values()->all(),
+            'brands' => $brands->map(fn (Brand $brand): array => [
+                'id' => $brand->id,
+                'name' => $brand->name,
+            ])->values()->all(),
+        ]);
+    }
+
+    public function storeProduct(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'brand_id' => ['nullable', 'integer', Rule::exists('brands', 'id')],
+            'type' => ['required', Rule::enum(ProductType::class)],
+            'name' => ['required', 'string', 'max:255'],
+            'sku' => ['nullable', 'string', 'max:40'],
+            'size_kg' => ['nullable', 'numeric', 'min:0.1', 'max:500'],
+            'description' => ['nullable', 'string', 'max:255'],
+            'current_price' => ['required', 'numeric', 'gt:0', 'max:1000000'],
+            'is_active' => ['sometimes', 'boolean'],
+        ]);
+
+        $rawSku = strtoupper(trim((string) ($validated['sku'] ?? '')));
+        $sku = $rawSku !== '' ? $rawSku : $this->generateUniqueSku((string) $validated['name'], (string) $validated['type']);
+
+        if (Product::query()->where('sku', $sku)->exists()) {
+            return $this->error('This SKU already exists. Please use another SKU.', 422, ['sku' => ['This SKU is already taken.']]);
+        }
+
+        $product = DB::transaction(function () use ($validated, $request, $sku): Product {
+            $product = Product::create([
+                'brand_id' => $validated['brand_id'] ?? null,
+                'type' => $validated['type'],
+                'name' => trim((string) $validated['name']),
+                'sku' => $sku,
+                'size_kg' => $validated['size_kg'] ?? null,
+                'description' => isset($validated['description']) && trim((string) $validated['description']) !== ''
+                    ? trim((string) $validated['description'])
+                    : null,
+                'current_price' => round((float) $validated['current_price'], 2),
+                'price_updated_at' => now(),
+                'sort_order' => 0,
+                'is_active' => (bool) ($validated['is_active'] ?? true),
+            ]);
+
+            ProductPrice::create([
+                'product_id' => $product->id,
+                'price' => $product->current_price,
+                'previous_price' => null,
+                'effective_date' => now()->toDateString(),
+                'set_by' => $request->user()->id,
+            ]);
+
+            return $product;
+        });
+
+        Cache::forget(CacheKeys::activeProducts());
+        $product->load('brand:id,name');
+
+        return $this->success(
+            $this->serializeAdminProduct($product),
+            "Product {$product->name} created.",
+            201
+        );
+    }
+
+    public function updateProduct(Request $request, Product $product, UpdateProductPricesAction $updatePrices): JsonResponse
+    {
+        $validated = $request->validate([
+            'brand_id' => ['nullable', 'integer', Rule::exists('brands', 'id')],
+            'type' => ['required', Rule::enum(ProductType::class)],
+            'name' => ['required', 'string', 'max:255'],
+            'sku' => ['nullable', 'string', 'max:40', Rule::unique('products', 'sku')->ignore($product->id)],
+            'size_kg' => ['nullable', 'numeric', 'min:0.1', 'max:500'],
+            'description' => ['nullable', 'string', 'max:255'],
+            'current_price' => ['required', 'numeric', 'gt:0', 'max:1000000'],
+            'is_active' => ['sometimes', 'boolean'],
+        ]);
+
+        $newPrice = round((float) $validated['current_price'], 2);
+        $sku = strtoupper(trim((string) ($validated['sku'] ?? '')));
+
+        $product->update([
+            'brand_id' => $validated['brand_id'] ?? null,
+            'type' => $validated['type'],
+            'name' => trim((string) $validated['name']),
+            'sku' => $sku !== '' ? $sku : $product->sku,
+            'size_kg' => $validated['size_kg'] ?? null,
+            'description' => isset($validated['description']) && trim((string) $validated['description']) !== ''
+                ? trim((string) $validated['description'])
+                : null,
+            'is_active' => array_key_exists('is_active', $validated) ? (bool) $validated['is_active'] : $product->is_active,
+        ]);
+
+        if (round((float) $product->current_price, 2) !== $newPrice) {
+            $updatePrices->execute([$product->id => $newPrice], $request->user());
+            $product->refresh();
+        }
+
+        Cache::forget(CacheKeys::activeProducts());
+        $product->load('brand:id,name');
+
+        return $this->success(
+            $this->serializeAdminProduct($product),
+            "Product {$product->name} updated."
+        );
+    }
+
+    public function toggleProduct(Product $product): JsonResponse
+    {
+        $product->update(['is_active' => ! $product->is_active]);
+        Cache::forget(CacheKeys::activeProducts());
+        $product->load('brand:id,name');
+
+        return $this->success(
+            $this->serializeAdminProduct($product),
+            $product->is_active ? "{$product->name} activated." : "{$product->name} deactivated."
+        );
+    }
+
+    private function serializeAdminProduct(Product $product): array
+    {
+        return [
+            'id' => $product->id,
+            'brand_id' => $product->brand_id,
+            'brand_name' => $product->brand?->name,
+            'name' => $product->name,
+            'sku' => $product->sku,
+            'type' => $product->type->value,
+            'type_label' => $product->type->label(),
+            'size_kg' => $product->size_kg ? (float) $product->size_kg : null,
+            'description' => $product->description,
+            'image_url' => $product->imageUrl(),
+            'current_price' => (float) $product->current_price,
+            'is_active' => (bool) $product->is_active,
+            'is_stale' => $product->isPriceStale(),
+        ];
+    }
+
+    private function generateUniqueSku(string $name, string $type): string
+    {
+        $prefix = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', Str::slug($name)) ?: 'PROD', 0, 14));
+        $suffix = strtoupper(substr($type, 0, 3));
+        $candidate = "{$prefix}-{$suffix}-".strtoupper(Str::random(4));
+        while (Product::query()->where('sku', $candidate)->exists()) {
+            $candidate = "{$prefix}-{$suffix}-".strtoupper(Str::random(5));
+        }
+
+        return substr($candidate, 0, 40);
     }
 }

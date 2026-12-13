@@ -22,6 +22,7 @@ Route::get('/', [DashboardController::class, 'root'])->name('root');
 // Public cacheable media endpoints for serverless-stored uploaded images
 Route::get('/media/banners/{banner}', [MediaController::class, 'banner'])->name('media.banner');
 Route::get('/media/products/{product}', [MediaController::class, 'product'])->name('media.product');
+Route::get('/media/categories/{category}', [MediaController::class, 'category'])->name('media.category');
 
 // Signed email verification link clicked from customer's email inbox
 Route::get('/email/verify/{id}/{hash}', [EmailVerificationController::class, 'verify'])

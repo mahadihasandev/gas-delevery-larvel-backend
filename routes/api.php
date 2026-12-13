@@ -143,6 +143,13 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
                 ->middleware('permission:prices.manage')
                 ->name('prices.update');
 
+            Route::middleware('permission:products.manage')->group(function (): void {
+                Route::get('/products', [AdminDashboardApiController::class, 'products'])->name('products.index');
+                Route::post('/products', [AdminDashboardApiController::class, 'storeProduct'])->name('products.store');
+                Route::put('/products/{product}', [AdminDashboardApiController::class, 'updateProduct'])->name('products.update');
+                Route::patch('/products/{product}/toggle', [AdminDashboardApiController::class, 'toggleProduct'])->name('products.toggle');
+            });
+
             Route::get('/tracking', [AdminDashboardApiController::class, 'tracking'])
                 ->middleware('permission:tracking.view')
                 ->name('tracking.index');
