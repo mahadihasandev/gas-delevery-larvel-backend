@@ -104,6 +104,16 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
         ->group(function (): void {
             Route::post('/auth/logout', [AdminDashboardApiController::class, 'logout'])->name('logout');
             Route::get('/me', [AdminDashboardApiController::class, 'me'])->name('me');
+            Route::put('/profile', [AdminDashboardApiController::class, 'updateProfile'])->name('profile.update');
+
+            // Staff Account Management (strictly Admin-only)
+            Route::middleware(['role:admin', 'permission:employees.manage'])->group(function (): void {
+                Route::get('/accounts', [AdminDashboardApiController::class, 'accounts'])->name('accounts.index');
+                Route::post('/accounts', [AdminDashboardApiController::class, 'storeAccount'])->name('accounts.store');
+                Route::put('/accounts/{account}', [AdminDashboardApiController::class, 'updateAccount'])->name('accounts.update');
+                Route::patch('/accounts/{account}/toggle', [AdminDashboardApiController::class, 'toggleAccount'])->name('accounts.toggle');
+                Route::delete('/accounts/{account}', [AdminDashboardApiController::class, 'destroyAccount'])->name('accounts.destroy');
+            });
 
             Route::get('/dashboard', [AdminDashboardApiController::class, 'overview'])
                 ->middleware('permission:dashboard.view')

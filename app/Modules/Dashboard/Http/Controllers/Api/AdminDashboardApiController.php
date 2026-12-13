@@ -8,6 +8,8 @@ use App\Core\Support\CacheKeys;
 use App\Core\Support\Money;
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Modules\Auth\Enums\Permission;
+use App\Modules\Auth\Enums\UserRole;
 use App\Modules\Catalog\Actions\UpdateProductPricesAction;
 use App\Modules\Catalog\Enums\ProductType;
 use App\Modules\Catalog\Models\Brand;
@@ -29,6 +31,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
@@ -43,6 +46,272 @@ class AdminDashboardApiController extends Controller
     public function me(Request $request): JsonResponse
     {
         return $this->success(AdminProfileResource::make($request->user()));
+    }
+
+    public function updateProfile(Request $request): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:120'],
+            'phone' => ['nullable', 'string', 'max:25'],
+            'current_password' => ['nullable', 'string', 'max:100'],
+            'new_password' => ['nullable', 'string', 'min:6', 'max:100'],
+        ]);
+
+        $updates = [
+            'name' => trim((string) $validated['name']),
+            'phone' => isset($validated['phone']) && trim((string) $validated['phone']) !== ''
+                ? trim((string) $validated['phone'])
+                : null,
+        ];
+
+        $newPassword = (string) ($validated['new_password'] ?? '');
+        if ($newPassword !== '') {
+            $currentPassword = (string) ($validated['current_password'] ?? '');
+            if ($currentPassword === '' || ! Hash::check($currentPassword, $user->password)) {
+                return $this->error(
+                    'Current password is incorrect.',
+                    422,
+                    ['current_password' => ['Current password is incorrect.']]
+                );
+            }
+            $updates['password'] = $newPassword;
+        }
+
+        $user->update($updates);
+        $user->refresh();
+
+        return $this->success(
+            AdminProfileResource::make($user)->resolve(),
+            $newPassword !== '' ? 'Profile & password updated.' : 'Profile updated.'
+        );
+    }
+
+    public function accounts(Request $request): JsonResponse
+    {
+        $roleFilter = trim((string) $request->query('role', ''));
+        $search = trim((string) $request->query('search', ''));
+
+        $query = User::query()
+            ->whereIn('role', [UserRole::Admin->value, UserRole::Manager->value, UserRole::Rider->value])
+            ->withCount('activeOrders')
+            ->orderByRaw("CASE role WHEN 'admin' THEN 1 WHEN 'manager' THEN 2 WHEN 'rider' THEN 3 ELSE 4 END")
+            ->orderByDesc('is_active')
+            ->orderBy('name');
+
+        if ($roleFilter !== '' && in_array($roleFilter, ['admin', 'manager', 'rider'], true)) {
+            $query->where('role', $roleFilter);
+        }
+
+        if ($search !== '') {
+            $like = '%'.$search.'%';
+            $query->where(function ($q) use ($like): void {
+                $q->where('name', 'like', $like)
+                    ->orWhere('email', 'like', $like)
+                    ->orWhere('phone', 'like', $like);
+            });
+        }
+
+        $accounts = $query->limit(100)->get();
+        $meId = $request->user()?->id;
+
+        $permissionLabels = [];
+        foreach (Permission::cases() as $perm) {
+            $permissionLabels[$perm->value] = $perm->label();
+        }
+
+        return $this->success([
+            'accounts' => $accounts->map(fn (User $account): array => $this->serializeAccount($account, $meId))->values()->all(),
+            'defaults_by_role' => Permission::defaultsByRoleMap(),
+            'allowed_by_role' => Permission::allowedByRoleMap(),
+            'permission_labels' => $permissionLabels,
+        ]);
+    }
+
+    public function storeAccount(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:120'],
+            'email' => ['required', 'string', 'email', 'max:255', Rule::unique('users', 'email')],
+            'phone' => ['nullable', 'string', 'max:25', Rule::unique('users', 'phone')],
+            'role' => ['required', Rule::in([UserRole::Admin->value, UserRole::Manager->value, UserRole::Rider->value])],
+            'password' => ['required', 'string', 'min:6', 'max:100'],
+            'permissions' => ['nullable', 'array'],
+            'permissions.*' => ['string'],
+            'is_active' => ['sometimes', 'boolean'],
+        ]);
+
+        $role = UserRole::from((string) $validated['role']);
+        $permissions = array_key_exists('permissions', $validated) && $validated['permissions'] !== null
+            ? Permission::sanitizeForRole($role, $validated['permissions'])
+            : null;
+
+        $account = User::create([
+            'name' => trim((string) $validated['name']),
+            'email' => strtolower(trim((string) $validated['email'])),
+            'phone' => isset($validated['phone']) && trim((string) $validated['phone']) !== ''
+                ? trim((string) $validated['phone'])
+                : null,
+            'role' => $role,
+            'permissions' => $permissions,
+            'password' => (string) $validated['password'],
+            'is_active' => (bool) ($validated['is_active'] ?? true),
+        ]);
+        $account->forceFill(['email_verified_at' => now()])->save();
+
+        return $this->success(
+            $this->serializeAccount($account, $request->user()?->id),
+            "{$role->label()} account created for {$account->name}.",
+            201
+        );
+    }
+
+    public function updateAccount(Request $request, User $account): JsonResponse
+    {
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:120'],
+            'email' => ['required', 'string', 'email', 'max:255', Rule::unique('users', 'email')->ignore($account->id)],
+            'phone' => ['nullable', 'string', 'max:25', Rule::unique('users', 'phone')->ignore($account->id)],
+            'role' => ['required', Rule::in([UserRole::Admin->value, UserRole::Manager->value, UserRole::Rider->value])],
+            'password' => ['nullable', 'string', 'min:6', 'max:100'],
+            'permissions' => ['nullable', 'array'],
+            'permissions.*' => ['string'],
+            'is_active' => ['sometimes', 'boolean'],
+        ]);
+
+        $newRole = UserRole::from((string) $validated['role']);
+        $isActive = array_key_exists('is_active', $validated) ? (bool) $validated['is_active'] : (bool) $account->is_active;
+        $isSelf = $request->user()?->id === $account->id;
+
+        if ($isSelf && $newRole !== UserRole::Admin) {
+            throw BusinessRuleException::because('You cannot change your own Admin role.');
+        }
+
+        if ($isSelf && ! $isActive) {
+            throw BusinessRuleException::because('You cannot deactivate your own account.');
+        }
+
+        if ($account->isAdmin() && ($newRole !== UserRole::Admin || ! $isActive)) {
+            $otherActiveAdmins = User::query()
+                ->where('role', UserRole::Admin->value)
+                ->where('is_active', true)
+                ->where('id', '!=', $account->id)
+                ->count();
+
+            if ($otherActiveAdmins === 0) {
+                throw BusinessRuleException::because('At least one active Admin account must remain in the system.');
+            }
+        }
+
+        $permissions = array_key_exists('permissions', $validated)
+            ? ($validated['permissions'] !== null ? Permission::sanitizeForRole($newRole, $validated['permissions']) : null)
+            : $account->permissions;
+
+        if ($isSelf && $permissions !== null && ! in_array(Permission::EmployeesManage->value, $permissions, true)) {
+            $permissions[] = Permission::EmployeesManage->value;
+        }
+
+        $payload = [
+            'name' => trim((string) $validated['name']),
+            'email' => strtolower(trim((string) $validated['email'])),
+            'phone' => isset($validated['phone']) && trim((string) $validated['phone']) !== ''
+                ? trim((string) $validated['phone'])
+                : null,
+            'role' => $newRole,
+            'permissions' => $permissions,
+            'is_active' => $isActive,
+        ];
+
+        $newPassword = (string) ($validated['password'] ?? '');
+        if ($newPassword !== '') {
+            $payload['password'] = $newPassword;
+        }
+
+        $account->update($payload);
+
+        if (! $isActive) {
+            $account->tokens()->delete();
+        }
+
+        $account->refresh();
+
+        return $this->success(
+            $this->serializeAccount($account, $request->user()?->id),
+            "{$account->name} updated."
+        );
+    }
+
+    public function toggleAccount(Request $request, User $account): JsonResponse
+    {
+        if ($request->user()?->id === $account->id) {
+            throw BusinessRuleException::because('You cannot deactivate your own account.');
+        }
+
+        if ($account->isAdmin() && $account->is_active) {
+            $otherActiveAdmins = User::query()
+                ->where('role', UserRole::Admin->value)
+                ->where('is_active', true)
+                ->where('id', '!=', $account->id)
+                ->count();
+
+            if ($otherActiveAdmins === 0) {
+                throw BusinessRuleException::because('At least one active Admin account must remain.');
+            }
+        }
+
+        $account->update(['is_active' => ! $account->is_active]);
+
+        if (! $account->is_active) {
+            $account->tokens()->delete();
+        }
+
+        return $this->success(
+            $this->serializeAccount($account, $request->user()?->id),
+            $account->is_active ? "{$account->name} activated." : "{$account->name} deactivated."
+        );
+    }
+
+    public function destroyAccount(Request $request, User $account): JsonResponse
+    {
+        if ($request->user()?->id === $account->id) {
+            throw BusinessRuleException::because('You cannot delete your own account.');
+        }
+
+        if ($account->isAdmin()) {
+            $otherActiveAdmins = User::query()
+                ->where('role', UserRole::Admin->value)
+                ->where('is_active', true)
+                ->where('id', '!=', $account->id)
+                ->count();
+
+            if ($otherActiveAdmins === 0) {
+                throw BusinessRuleException::because('At least one active Admin account must remain.');
+            }
+        }
+
+        $name = $account->name;
+        $account->tokens()->delete();
+        $account->delete();
+
+        return $this->success(null, "{$name} deleted.");
+    }
+
+    private function serializeAccount(User $account, ?int $meId): array
+    {
+        return [
+            'id' => $account->id,
+            'name' => $account->name,
+            'email' => $account->email,
+            'phone' => $account->phone,
+            'role' => $account->role->value,
+            'role_label' => $account->role->label(),
+            'is_active' => (bool) $account->is_active,
+            'is_self' => $meId !== null && $account->id === $meId,
+            'active_orders_count' => (int) ($account->active_orders_count ?? 0),
+            'permissions' => $account->effectivePermissions(),
+        ];
     }
 
     public function logout(Request $request): JsonResponse

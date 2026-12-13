@@ -301,11 +301,62 @@ class AdminMobileApiTest extends TestCase
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.name', 'Karim Mia');
 
-        // 8. Me & Logout
+        // 8. Me, Own Profile update, Staff Accounts CRUD & Logout
         $this->actingAs($admin, 'sanctum')
             ->getJson('/api/v1/admin/me')
             ->assertOk()
             ->assertJsonPath('data.role', 'admin');
+
+        $this->actingAs($admin, 'sanctum')
+            ->putJson('/api/v1/admin/profile', [
+                'name' => 'Owner Updated',
+                'phone' => '01700000099',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.name', 'Owner Updated');
+
+        $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/admin/accounts')
+            ->assertOk()
+            ->assertJsonStructure(['data' => ['accounts', 'defaults_by_role', 'allowed_by_role']]);
+
+        $newStaff = $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/admin/accounts', [
+                'name' => 'New Rider',
+                'email' => 'newrider@gas.com',
+                'phone' => '01799998888',
+                'role' => 'rider',
+                'password' => '123456',
+            ])
+            ->assertCreated()
+            ->assertJsonPath('data.role', 'rider');
+
+        $staffId = $newStaff->json('data.id');
+
+        $this->actingAs($admin, 'sanctum')
+            ->putJson("/api/v1/admin/accounts/{$staffId}", [
+                'name' => 'New Rider Pro',
+                'email' => 'newrider@gas.com',
+                'phone' => '01799998888',
+                'role' => 'manager',
+                'is_active' => true,
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.role', 'manager');
+
+        $this->actingAs($admin, 'sanctum')
+            ->patchJson("/api/v1/admin/accounts/{$staffId}/toggle")
+            ->assertOk()
+            ->assertJsonPath('data.is_active', false);
+
+        $this->actingAs($admin, 'sanctum')
+            ->deleteJson("/api/v1/admin/accounts/{$staffId}")
+            ->assertOk();
+
+        // Admin cannot deactivate self
+        $this->actingAs($admin, 'sanctum')
+            ->patchJson("/api/v1/admin/accounts/{$admin->id}/toggle")
+            ->assertUnprocessable();
 
         $this->actingAs($admin, 'sanctum')
             ->postJson('/api/v1/admin/auth/logout')
