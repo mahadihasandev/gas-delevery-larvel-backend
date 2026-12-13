@@ -5,6 +5,7 @@ use App\Modules\Auth\Http\Controllers\RiderAuthController;
 use App\Modules\Auth\Http\Controllers\UnifiedAuthController;
 use App\Modules\Catalog\Http\Controllers\ProductController;
 use App\Modules\Customer\Http\Controllers\CustomerProfileController;
+use App\Modules\Dashboard\Http\Controllers\Api\AdminCatalogAndOrderApiController;
 use App\Modules\Dashboard\Http\Controllers\Api\AdminDashboardApiController;
 use App\Modules\Notification\Http\Controllers\DeviceTokenController;
 use App\Modules\Order\Http\Controllers\CustomerOrderController;
@@ -122,6 +123,9 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
             Route::get('/orders', [AdminDashboardApiController::class, 'orders'])
                 ->middleware('permission:orders.view')
                 ->name('orders.index');
+            Route::post('/orders', [AdminCatalogAndOrderApiController::class, 'storeOrder'])
+                ->middleware('permission:orders.create')
+                ->name('orders.store');
             Route::post('/orders/{code}/assign', [AdminDashboardApiController::class, 'assignOrder'])
                 ->middleware('permission:orders.assign')
                 ->name('orders.assign');
@@ -160,13 +164,42 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
                 Route::patch('/products/{product}/toggle', [AdminDashboardApiController::class, 'toggleProduct'])->name('products.toggle');
             });
 
+            Route::middleware('permission:brands.manage')->group(function (): void {
+                Route::get('/brands', [AdminCatalogAndOrderApiController::class, 'brands'])->name('brands.index');
+                Route::post('/brands', [AdminCatalogAndOrderApiController::class, 'storeBrand'])->name('brands.store');
+                Route::put('/brands/{brand}', [AdminCatalogAndOrderApiController::class, 'updateBrand'])->name('brands.update');
+                Route::patch('/brands/{brand}/toggle', [AdminCatalogAndOrderApiController::class, 'toggleBrand'])->name('brands.toggle');
+                Route::delete('/brands/{brand}', [AdminCatalogAndOrderApiController::class, 'destroyBrand'])->name('brands.destroy');
+            });
+
+            Route::middleware('permission:categories.manage')->group(function (): void {
+                Route::get('/categories', [AdminCatalogAndOrderApiController::class, 'categories'])->name('categories.index');
+                Route::post('/categories', [AdminCatalogAndOrderApiController::class, 'storeCategory'])->name('categories.store');
+                Route::put('/categories/{category}', [AdminCatalogAndOrderApiController::class, 'updateCategory'])->name('categories.update');
+                Route::patch('/categories/{category}/toggle', [AdminCatalogAndOrderApiController::class, 'toggleCategory'])->name('categories.toggle');
+                Route::delete('/categories/{category}', [AdminCatalogAndOrderApiController::class, 'destroyCategory'])->name('categories.destroy');
+            });
+
+            Route::middleware('permission:banners.manage')->group(function (): void {
+                Route::get('/banners', [AdminCatalogAndOrderApiController::class, 'banners'])->name('banners.index');
+                Route::post('/banners', [AdminCatalogAndOrderApiController::class, 'storeBanner'])->name('banners.store');
+                Route::patch('/banners/{banner}/toggle', [AdminCatalogAndOrderApiController::class, 'toggleBanner'])->name('banners.toggle');
+                Route::delete('/banners/{banner}', [AdminCatalogAndOrderApiController::class, 'destroyBanner'])->name('banners.destroy');
+            });
+
             Route::get('/tracking', [AdminDashboardApiController::class, 'tracking'])
                 ->middleware('permission:tracking.view')
                 ->name('tracking.index');
 
+            Route::get('/customers/lookup', [AdminCatalogAndOrderApiController::class, 'lookupCustomer'])
+                ->middleware('permission:customers.view,orders.create')
+                ->name('customers.lookup');
             Route::get('/customers', [AdminDashboardApiController::class, 'customers'])
                 ->middleware('permission:customers.view')
                 ->name('customers.index');
+            Route::put('/customers/{customer}', [AdminCatalogAndOrderApiController::class, 'updateCustomer'])
+                ->middleware('permission:customers.edit')
+                ->name('customers.update');
         });
 
     // ---- Shared (any signed-in user) -------------------------------------------

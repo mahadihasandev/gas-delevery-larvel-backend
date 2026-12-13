@@ -358,6 +358,67 @@ class AdminMobileApiTest extends TestCase
             ->patchJson("/api/v1/admin/accounts/{$admin->id}/toggle")
             ->assertUnprocessable();
 
+        // 9. Brands, Categories, Banners, Phone Order creation & Customer edit
+        $newBrand = $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/admin/brands', ['name' => 'Petromax'])
+            ->assertCreated()
+            ->assertJsonPath('data.name', 'Petromax');
+
+        $brandId = $newBrand->json('data.id');
+        $this->actingAs($admin, 'sanctum')->getJson('/api/v1/admin/brands')->assertOk();
+        $this->actingAs($admin, 'sanctum')->putJson("/api/v1/admin/brands/{$brandId}", ['name' => 'Petromax LPG'])->assertOk();
+        $this->actingAs($admin, 'sanctum')->patchJson("/api/v1/admin/brands/{$brandId}/toggle")->assertOk();
+        $this->actingAs($admin, 'sanctum')->deleteJson("/api/v1/admin/brands/{$brandId}")->assertOk();
+
+        $newCat = $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/admin/categories', [
+                'name' => 'Commercial Cylinders',
+                'filter_type' => 'refill',
+            ])
+            ->assertCreated();
+        $catId = $newCat->json('data.id');
+        $this->actingAs($admin, 'sanctum')->getJson('/api/v1/admin/categories')->assertOk();
+        $this->actingAs($admin, 'sanctum')->patchJson("/api/v1/admin/categories/{$catId}/toggle")->assertOk();
+        $this->actingAs($admin, 'sanctum')->deleteJson("/api/v1/admin/categories/{$catId}")->assertOk();
+
+        $newBanner = $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/admin/banners', [
+                'title' => 'Winter Offer',
+                'action_type' => 'refill',
+                'image_url' => 'https://example.com/banner.jpg',
+            ])
+            ->assertCreated();
+        $bannerId = $newBanner->json('data.id');
+        $this->actingAs($admin, 'sanctum')->getJson('/api/v1/admin/banners')->assertOk();
+        $this->actingAs($admin, 'sanctum')->patchJson("/api/v1/admin/banners/{$bannerId}/toggle")->assertOk();
+        $this->actingAs($admin, 'sanctum')->deleteJson("/api/v1/admin/banners/{$bannerId}")->assertOk();
+
+        $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/admin/customers/lookup?phone=01812345678')
+            ->assertOk()
+            ->assertJsonPath('data.name', 'Karim Mia');
+
+        $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/admin/orders', [
+                'customer_name' => 'Phone Buyer',
+                'customer_phone' => '01911223344',
+                'delivery_address' => 'Savar Bazar',
+                'delivery_area' => 'Savar',
+                'items' => [['product_id' => $product->id, 'quantity' => 1]],
+            ])
+            ->assertCreated()
+            ->assertJsonPath('data.status', 'pending');
+
+        $this->actingAs($admin, 'sanctum')
+            ->putJson("/api/v1/admin/customers/{$customer->id}", [
+                'name' => 'Karim Updated',
+                'phone' => '01812345678',
+                'address' => 'New Ashulia Road',
+                'area' => 'Ashulia',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.name', 'Karim Updated');
+
         $this->actingAs($admin, 'sanctum')
             ->postJson('/api/v1/admin/auth/logout')
             ->assertOk();

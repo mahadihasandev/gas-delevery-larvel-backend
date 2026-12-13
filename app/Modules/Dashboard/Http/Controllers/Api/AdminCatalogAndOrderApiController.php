@@ -1,0 +1,488 @@
+<?php
+
+namespace App\Modules\Dashboard\Http\Controllers\Api;
+
+use App\Core\Exceptions\BusinessRuleException;
+use App\Core\Http\Concerns\ApiResponses;
+use App\Core\Support\CacheKeys;
+use App\Http\Controllers\Controller;
+use App\Modules\Catalog\Models\Banner;
+use App\Modules\Catalog\Models\Brand;
+use App\Modules\Catalog\Models\Category;
+use App\Modules\Customer\Models\Customer;
+use App\Modules\Order\Actions\CreateOrderAction;
+use App\Modules\Order\Http\Resources\OrderResource;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
+
+/**
+ * Extended Mobile Dashboard REST APIs for Phone Orders, Customer Editing,
+ * Gas Brands, App Categories, and Home Banners.
+ */
+class AdminCatalogAndOrderApiController extends Controller
+{
+    use ApiResponses;
+
+    // ---- Phone Order Creation & Customer Lookup ----------------------------
+
+    public function lookupCustomer(Request $request): JsonResponse
+    {
+        $raw = preg_replace('/\D+/', '', (string) $request->query('phone', ''));
+        if (strlen($raw) < 6) {
+            return $this->success(null);
+        }
+
+        $customer = Customer::query()
+            ->where('phone', 'like', '%'.$raw.'%')
+            ->latest('id')
+            ->first();
+
+        if ($customer === null) {
+            return $this->success(null);
+        }
+
+        return $this->success([
+            'id' => $customer->id,
+            'name' => $customer->name,
+            'phone' => $customer->phone,
+            'address' => $customer->address,
+            'area' => $customer->area,
+            'landmark' => $customer->landmark,
+        ]);
+    }
+
+    public function storeOrder(Request $request, CreateOrderAction $action): JsonResponse
+    {
+        $validated = $request->validate([
+            'customer_name' => ['required', 'string', 'max:120'],
+            'customer_phone' => ['required', 'string', 'min:7', 'max:25'],
+            'delivery_address' => ['required', 'string', 'max:500'],
+            'delivery_area' => ['nullable', 'string', 'max:100'],
+            'delivery_landmark' => ['nullable', 'string', 'max:255'],
+            'items' => ['required', 'array', 'min:1'],
+            'items.*.product_id' => ['required', 'integer', 'exists:products,id'],
+            'items.*.quantity' => ['required', 'integer', 'min:1', 'max:99'],
+            'delivery_fee' => ['nullable', 'numeric', 'min:0', 'max:10000'],
+            'discount' => ['nullable', 'numeric', 'min:0', 'max:100000'],
+            'rider_id' => ['nullable', 'integer', 'exists:users,id'],
+            'notes' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $order = $action->execute([
+            'customer' => [
+                'name' => trim((string) $validated['customer_name']),
+                'phone' => trim((string) $validated['customer_phone']),
+                'address' => trim((string) $validated['delivery_address']),
+                'area' => isset($validated['delivery_area']) && trim((string) $validated['delivery_area']) !== ''
+                    ? trim((string) $validated['delivery_area'])
+                    : null,
+                'landmark' => isset($validated['delivery_landmark']) && trim((string) $validated['delivery_landmark']) !== ''
+                    ? trim((string) $validated['delivery_landmark'])
+                    : null,
+            ],
+            'items' => $validated['items'],
+            'delivery_fee' => $validated['delivery_fee'] ?? config('gasdelivery.delivery_fee', 0),
+            'discount' => $validated['discount'] ?? 0,
+            'rider_id' => $validated['rider_id'] ?? null,
+            'notes' => $validated['notes'] ?? null,
+        ], $request->user());
+
+        $order->load(['customer', 'rider', 'items', 'latestPayment']);
+
+        return $this->success(
+            OrderResource::make($order)->resolve(),
+            "Order {$order->code} created.",
+            201
+        );
+    }
+
+    public function updateCustomer(Request $request, Customer $customer): JsonResponse
+    {
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:120'],
+            'phone' => ['required', 'string', 'min:7', 'max:25', Rule::unique('customers', 'phone')->ignore($customer->id)],
+            'address' => ['required', 'string', 'max:500'],
+            'area' => ['nullable', 'string', 'max:100'],
+            'landmark' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $customer->update([
+            'name' => trim((string) $validated['name']),
+            'phone' => trim((string) $validated['phone']),
+            'address' => trim((string) $validated['address']),
+            'area' => isset($validated['area']) && trim((string) $validated['area']) !== ''
+                ? trim((string) $validated['area'])
+                : null,
+            'landmark' => isset($validated['landmark']) && trim((string) $validated['landmark']) !== ''
+                ? trim((string) $validated['landmark'])
+                : null,
+        ]);
+
+        return $this->success([
+            'id' => $customer->id,
+            'name' => $customer->name,
+            'phone' => $customer->phone,
+            'address' => $customer->address,
+            'area' => $customer->area,
+            'landmark' => $customer->landmark,
+        ], "Customer {$customer->name} updated.");
+    }
+
+    // ---- Gas Brands --------------------------------------------------------
+
+    public function brands(): JsonResponse
+    {
+        $brands = Brand::query()
+            ->withCount('products')
+            ->orderByDesc('is_active')
+            ->orderBy('name')
+            ->get();
+
+        return $this->success(
+            $brands->map(fn (Brand $brand): array => $this->serializeBrand($brand))->values()->all()
+        );
+    }
+
+    public function storeBrand(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:100', Rule::unique('brands', 'name')],
+            'is_active' => ['sometimes', 'boolean'],
+        ]);
+
+        $name = trim((string) $validated['name']);
+        $slug = $this->uniqueBrandSlug($name);
+
+        $brand = Brand::create([
+            'name' => $name,
+            'slug' => $slug,
+            'is_active' => (bool) ($validated['is_active'] ?? true),
+        ]);
+        $brand->loadCount('products');
+        Cache::forget(CacheKeys::activeProducts());
+
+        return $this->success($this->serializeBrand($brand), "Brand {$brand->name} added.", 201);
+    }
+
+    public function updateBrand(Request $request, Brand $brand): JsonResponse
+    {
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:100', Rule::unique('brands', 'name')->ignore($brand->id)],
+        ]);
+
+        $name = trim((string) $validated['name']);
+        $brand->update([
+            'name' => $name,
+            'slug' => $this->uniqueBrandSlug($name, $brand->id),
+        ]);
+        $brand->loadCount('products');
+        Cache::forget(CacheKeys::activeProducts());
+
+        return $this->success($this->serializeBrand($brand), "Brand renamed to {$brand->name}.");
+    }
+
+    public function toggleBrand(Brand $brand): JsonResponse
+    {
+        $brand->update(['is_active' => ! $brand->is_active]);
+        $brand->loadCount('products');
+        Cache::forget(CacheKeys::activeProducts());
+
+        return $this->success(
+            $this->serializeBrand($brand),
+            $brand->is_active ? "{$brand->name} activated." : "{$brand->name} deactivated."
+        );
+    }
+
+    public function destroyBrand(Brand $brand): JsonResponse
+    {
+        if ($brand->products()->exists()) {
+            throw BusinessRuleException::because('Cannot delete a brand that still has products attached.');
+        }
+
+        $name = $brand->name;
+        $brand->delete();
+        Cache::forget(CacheKeys::activeProducts());
+
+        return $this->success(null, "Brand {$name} deleted.");
+    }
+
+    // ---- App Categories ----------------------------------------------------
+
+    public function categories(): JsonResponse
+    {
+        $categories = Category::query()
+            ->roots()
+            ->ordered()
+            ->with(['brand:id,name', 'children.brand:id,name'])
+            ->get();
+
+        $brands = Brand::query()->where('is_active', true)->orderBy('name')->get(['id', 'name']);
+
+        return $this->success([
+            'categories' => $categories->map(fn (Category $cat): array => $this->serializeCategory($cat))->values()->all(),
+            'brands' => $brands->map(fn (Brand $b): array => ['id' => $b->id, 'name' => $b->name])->values()->all(),
+        ]);
+    }
+
+    public function storeCategory(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'parent_id' => ['nullable', 'integer', Rule::exists('categories', 'id')],
+            'name' => ['required', 'string', 'max:120'],
+            'subtitle' => ['nullable', 'string', 'max:200'],
+            'is_accordion' => ['sometimes', 'boolean'],
+            'filter_type' => ['required', Rule::in(['refill', 'package', 'accessory', 'all'])],
+            'brand_id' => ['nullable', 'integer', Rule::exists('brands', 'id')],
+            'search_keyword' => ['nullable', 'string', 'max:100'],
+            'image_data' => ['nullable', 'string', 'max:320000'], // <200KB base64 data URI
+            'image_url' => ['nullable', 'string', 'max:500'],
+            'sort_order' => ['nullable', 'integer', 'min:0', 'max:999'],
+            'is_active' => ['sometimes', 'boolean'],
+        ]);
+
+        $imagePath = $this->resolveDataOrUrlImage($validated['image_data'] ?? null, $validated['image_url'] ?? null, 200);
+        $parentId = $validated['parent_id'] ?? null;
+
+        $category = Category::create([
+            'parent_id' => $parentId,
+            'name' => trim((string) $validated['name']),
+            'slug' => $this->uniqueCategorySlug((string) $validated['name']),
+            'subtitle' => isset($validated['subtitle']) && trim((string) $validated['subtitle']) !== ''
+                ? trim((string) $validated['subtitle'])
+                : null,
+            'image_path' => $imagePath,
+            'is_accordion' => $parentId ? false : (bool) ($validated['is_accordion'] ?? false),
+            'filter_type' => (string) $validated['filter_type'],
+            'brand_id' => $validated['brand_id'] ?? null,
+            'search_keyword' => isset($validated['search_keyword']) && trim((string) $validated['search_keyword']) !== ''
+                ? trim((string) $validated['search_keyword'])
+                : null,
+            'sort_order' => (int) ($validated['sort_order'] ?? 0),
+            'is_active' => (bool) ($validated['is_active'] ?? true),
+        ]);
+
+        $category->load(['brand:id,name', 'children.brand:id,name']);
+
+        return $this->success($this->serializeCategory($category), "Category {$category->name} created.", 201);
+    }
+
+    public function updateCategory(Request $request, Category $category): JsonResponse
+    {
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:120'],
+            'subtitle' => ['nullable', 'string', 'max:200'],
+            'is_accordion' => ['sometimes', 'boolean'],
+            'filter_type' => ['required', Rule::in(['refill', 'package', 'accessory', 'all'])],
+            'brand_id' => ['nullable', 'integer', Rule::exists('brands', 'id')],
+            'search_keyword' => ['nullable', 'string', 'max:100'],
+            'image_data' => ['nullable', 'string', 'max:320000'],
+            'image_url' => ['nullable', 'string', 'max:500'],
+            'sort_order' => ['nullable', 'integer', 'min:0', 'max:999'],
+            'is_active' => ['sometimes', 'boolean'],
+        ]);
+
+        $newImg = $this->resolveDataOrUrlImage($validated['image_data'] ?? null, $validated['image_url'] ?? null, 200);
+
+        $category->update([
+            'name' => trim((string) $validated['name']),
+            'subtitle' => isset($validated['subtitle']) && trim((string) $validated['subtitle']) !== ''
+                ? trim((string) $validated['subtitle'])
+                : null,
+            'image_path' => $newImg ?? $category->image_path,
+            'is_accordion' => $category->parent_id ? false : (bool) ($validated['is_accordion'] ?? $category->is_accordion),
+            'filter_type' => (string) $validated['filter_type'],
+            'brand_id' => $validated['brand_id'] ?? null,
+            'search_keyword' => isset($validated['search_keyword']) && trim((string) $validated['search_keyword']) !== ''
+                ? trim((string) $validated['search_keyword'])
+                : null,
+            'sort_order' => (int) ($validated['sort_order'] ?? $category->sort_order),
+            'is_active' => array_key_exists('is_active', $validated) ? (bool) $validated['is_active'] : $category->is_active,
+        ]);
+
+        $category->load(['brand:id,name', 'children.brand:id,name']);
+
+        return $this->success($this->serializeCategory($category), "Category {$category->name} updated.");
+    }
+
+    public function toggleCategory(Category $category): JsonResponse
+    {
+        $category->update(['is_active' => ! $category->is_active]);
+        $category->load(['brand:id,name', 'children.brand:id,name']);
+
+        return $this->success(
+            $this->serializeCategory($category),
+            $category->is_active ? "{$category->name} activated." : "{$category->name} hidden."
+        );
+    }
+
+    public function destroyCategory(Category $category): JsonResponse
+    {
+        $name = $category->name;
+        $category->delete();
+
+        return $this->success(null, "Category {$name} deleted.");
+    }
+
+    // ---- Home Banners ------------------------------------------------------
+
+    public function banners(): JsonResponse
+    {
+        $banners = Banner::query()->ordered()->get();
+
+        return $this->success(
+            $banners->map(fn (Banner $banner): array => $this->serializeBanner($banner))->values()->all()
+        );
+    }
+
+    public function storeBanner(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'title' => ['required', 'string', 'max:120'],
+            'tag' => ['nullable', 'string', 'max:60'],
+            'subtitle' => ['nullable', 'string', 'max:200'],
+            'cta_label' => ['nullable', 'string', 'max:60'],
+            'action_type' => ['required', Rule::in(['refill', 'package', 'accessories', 'orders', 'none'])],
+            'image_data' => ['nullable', 'string', 'max:750000'], // <500KB base64 data URI
+            'image_url' => ['nullable', 'string', 'max:500'],
+            'sort_order' => ['nullable', 'integer', 'min:0', 'max:999'],
+            'is_active' => ['sometimes', 'boolean'],
+        ]);
+
+        $imagePath = $this->resolveDataOrUrlImage($validated['image_data'] ?? null, $validated['image_url'] ?? null, 500);
+        if ($imagePath === null) {
+            return $this->error('Please pick a banner image or provide an image URL.', 422, ['image_url' => ['Banner image is required.']]);
+        }
+
+        $banner = Banner::create([
+            'title' => trim((string) $validated['title']),
+            'tag' => isset($validated['tag']) && trim((string) $validated['tag']) !== '' ? trim((string) $validated['tag']) : null,
+            'subtitle' => isset($validated['subtitle']) && trim((string) $validated['subtitle']) !== '' ? trim((string) $validated['subtitle']) : null,
+            'cta_label' => isset($validated['cta_label']) && trim((string) $validated['cta_label']) !== '' ? trim((string) $validated['cta_label']) : null,
+            'action_type' => (string) $validated['action_type'],
+            'image_path' => $imagePath,
+            'sort_order' => (int) ($validated['sort_order'] ?? 0),
+            'is_active' => (bool) ($validated['is_active'] ?? true),
+        ]);
+
+        return $this->success($this->serializeBanner($banner), "Banner {$banner->title} published.", 201);
+    }
+
+    public function toggleBanner(Banner $banner): JsonResponse
+    {
+        $banner->update(['is_active' => ! $banner->is_active]);
+
+        return $this->success(
+            $this->serializeBanner($banner),
+            $banner->is_active ? 'Banner activated.' : 'Banner hidden.'
+        );
+    }
+
+    public function destroyBanner(Banner $banner): JsonResponse
+    {
+        $title = $banner->title;
+        $banner->delete();
+
+        return $this->success(null, "Banner {$title} deleted.");
+    }
+
+    // ---- Serializers & Helpers ---------------------------------------------
+
+    private function serializeBrand(Brand $brand): array
+    {
+        return [
+            'id' => $brand->id,
+            'name' => $brand->name,
+            'slug' => $brand->slug,
+            'is_active' => (bool) $brand->is_active,
+            'products_count' => (int) ($brand->products_count ?? 0),
+        ];
+    }
+
+    private function serializeCategory(Category $cat): array
+    {
+        return [
+            'id' => $cat->id,
+            'parent_id' => $cat->parent_id,
+            'name' => $cat->name,
+            'subtitle' => $cat->subtitle,
+            'image_url' => $cat->imageUrl(),
+            'is_accordion' => (bool) $cat->is_accordion,
+            'filter_type' => $cat->filter_type,
+            'brand_id' => $cat->brand_id,
+            'brand_name' => $cat->brand?->name,
+            'search_keyword' => $cat->search_keyword,
+            'sort_order' => (int) $cat->sort_order,
+            'is_active' => (bool) $cat->is_active,
+            'children_count' => $cat->relationLoaded('children') ? $cat->children->count() : 0,
+        ];
+    }
+
+    private function serializeBanner(Banner $banner): array
+    {
+        return [
+            'id' => $banner->id,
+            'tag' => $banner->tag,
+            'title' => $banner->title,
+            'subtitle' => $banner->subtitle,
+            'cta_label' => $banner->cta_label,
+            'action_type' => $banner->action_type,
+            'image_url' => $banner->imageUrl(),
+            'sort_order' => (int) $banner->sort_order,
+            'is_active' => (bool) $banner->is_active,
+        ];
+    }
+
+    private function resolveDataOrUrlImage(?string $imageData, ?string $imageUrl, int $maxKb): ?string
+    {
+        $data = trim((string) ($imageData ?? ''));
+        if ($data !== '') {
+            if (! preg_match('#^data:image/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=]+)$#', $data, $matches)) {
+                throw BusinessRuleException::because('Invalid image format. Use JPEG, PNG, or WebP.');
+            }
+            $binary = base64_decode($matches[2], true);
+            if ($binary === false || strlen($binary) > ($maxKb * 1024)) {
+                throw BusinessRuleException::because("Image must be under {$maxKb} KB.");
+            }
+
+            return $data;
+        }
+
+        $url = trim((string) ($imageUrl ?? ''));
+
+        return $url !== '' ? $url : null;
+    }
+
+    private function uniqueBrandSlug(string $name, ?int $ignoreId = null): string
+    {
+        $base = Str::slug($name) ?: 'brand';
+        $slug = $base;
+        $i = 2;
+        while (
+            Brand::query()
+                ->where('slug', $slug)
+                ->when($ignoreId !== null, fn ($q) => $q->where('id', '!=', $ignoreId))
+                ->exists()
+        ) {
+            $slug = "{$base}-{$i}";
+            $i++;
+        }
+
+        return $slug;
+    }
+
+    private function uniqueCategorySlug(string $name): string
+    {
+        $base = Str::slug($name) ?: 'category';
+        $slug = $base;
+        $i = 2;
+        while (Category::query()->where('slug', $slug)->exists()) {
+            $slug = "{$base}-{$i}";
+            $i++;
+        }
+
+        return $slug;
+    }
+}
