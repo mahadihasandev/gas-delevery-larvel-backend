@@ -16,7 +16,7 @@
                 name="email"
                 label="১. ইমেইল (Email address)"
                 type="email"
-                placeholder="admin@gasdelivery.test"
+                placeholder="admin@gas.com"
                 autocomplete="email"
                 autofocus
                 required
