@@ -1,0 +1,507 @@
+<?php
+
+namespace App\Modules\Dashboard\Http\Controllers\Api;
+
+use App\Core\Exceptions\BusinessRuleException;
+use App\Core\Http\Concerns\ApiResponses;
+use App\Core\Support\Money;
+use App\Http\Controllers\Controller;
+use App\Models\User;
+use App\Modules\Catalog\Actions\UpdateProductPricesAction;
+use App\Modules\Catalog\Models\Product;
+use App\Modules\Customer\Models\Customer;
+use App\Modules\Order\Actions\AssignRiderAction;
+use App\Modules\Order\Actions\CancelOrderAction;
+use App\Modules\Order\Enums\OrderStatus;
+use App\Modules\Order\Http\Resources\OrderResource;
+use App\Modules\Order\Models\Order;
+use App\Modules\Payment\Actions\ReviewBkashPaymentAction;
+use App\Modules\Payment\Enums\PaymentMethod;
+use App\Modules\Payment\Enums\PaymentStatus;
+use App\Modules\Payment\Models\Payment;
+use App\Modules\Rider\Actions\SettleRiderCashAction;
+use App\Modules\Auth\Http\Resources\AdminProfileResource;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+
+/**
+ * Mobile Dashboard REST API for signed-in Admin and Manager accounts.
+ * Reuses the exact same domain actions and permission boundaries as the web Blade dashboard.
+ */
+class AdminDashboardApiController extends Controller
+{
+    use ApiResponses;
+
+    public function me(Request $request): JsonResponse
+    {
+        return $this->success(AdminProfileResource::make($request->user()));
+    }
+
+    public function logout(Request $request): JsonResponse
+    {
+        $request->user()?->currentAccessToken()?->delete();
+
+        return $this->success(null, 'Signed out successfully.');
+    }
+
+    public function overview(): JsonResponse
+    {
+        $todayStart = now()->startOfDay();
+        $todayEnd = now()->endOfDay();
+
+        $ordersByStatusCounts = Order::query()
+            ->whereBetween('created_at', [$todayStart, $todayEnd])
+            ->selectRaw('status, COUNT(*) as aggregate_count')
+            ->groupBy('status')
+            ->pluck('aggregate_count', 'status');
+
+        $ordersByStatus = collect(OrderStatus::cases())->mapWithKeys(fn (OrderStatus $status) => [
+            $status->value => (int) ($ordersByStatusCounts[$status->value] ?? 0),
+        ])->all();
+
+        $totalOrdersToday = array_sum($ordersByStatus);
+
+        $deliveredStats = Order::query()
+            ->where('status', OrderStatus::Delivered->value)
+            ->whereBetween('delivered_at', [$todayStart, $todayEnd])
+            ->selectRaw('COUNT(*) as delivered_count, COALESCE(SUM(total), 0) as revenue_total')
+            ->first();
+
+        $paymentsToday = Payment::query()
+            ->whereBetween('collected_at', [$todayStart, $todayEnd])
+            ->whereIn('status', [
+                PaymentStatus::Collected->value,
+                PaymentStatus::Verified->value,
+                PaymentStatus::PendingVerification->value,
+            ])
+            ->selectRaw('method, status, COALESCE(SUM(amount), 0) as total_amount')
+            ->groupBy('method', 'status')
+            ->get();
+
+        $cashCollectedToday = (float) $paymentsToday
+            ->where('method', PaymentMethod::Cash)
+            ->sum('total_amount');
+
+        $bkashVerifiedToday = (float) $paymentsToday
+            ->where('method', PaymentMethod::Bkash)
+            ->where('status', PaymentStatus::Verified)
+            ->sum('total_amount');
+
+        $bkashPendingToday = (float) $paymentsToday
+            ->where('method', PaymentMethod::Bkash)
+            ->where('status', PaymentStatus::PendingVerification)
+            ->sum('total_amount');
+
+        $pendingBkashSummary = Payment::query()
+            ->pendingBkash()
+            ->selectRaw('COUNT(*) as pending_count, COALESCE(SUM(amount), 0) as pending_amount')
+            ->first();
+
+        $riderStats = User::query()
+            ->riders()
+            ->active()
+            ->selectRaw('COUNT(*) as total_riders, COALESCE(SUM(CASE WHEN is_on_duty = true THEN 1 ELSE 0 END), 0) as on_duty_count')
+            ->first();
+
+        $totalCashHeldByRiders = (float) Payment::query()
+            ->where('method', PaymentMethod::Cash->value)
+            ->whereNull('cash_settlement_id')
+            ->whereNotNull('collected_by')
+            ->sum('amount');
+
+        $stalePricesCount = Product::query()
+            ->active()
+            ->where(function ($query) use ($todayStart): void {
+                $query->whereNull('price_updated_at')
+                    ->orWhere('price_updated_at', '<', $todayStart);
+            })
+            ->count();
+
+        $recentOrders = Order::query()
+            ->with(['customer', 'rider', 'items', 'latestPayment'])
+            ->latest('id')
+            ->limit(10)
+            ->get();
+
+        return $this->success([
+            'orders_by_status' => $ordersByStatus,
+            'total_orders_today' => $totalOrdersToday,
+            'delivered_count_today' => (int) ($deliveredStats->delivered_count ?? 0),
+            'revenue_today' => (float) ($deliveredStats->revenue_total ?? 0),
+            'cash_collected_today' => $cashCollectedToday,
+            'bkash_verified_today' => $bkashVerifiedToday,
+            'bkash_pending_today' => $bkashPendingToday,
+            'pending_bkash_count' => (int) ($pendingBkashSummary->pending_count ?? 0),
+            'pending_bkash_amount' => (float) ($pendingBkashSummary->pending_amount ?? 0),
+            'riders_on_duty' => (int) ($riderStats->on_duty_count ?? 0),
+            'total_active_riders' => (int) ($riderStats->total_riders ?? 0),
+            'total_cash_held_by_riders' => $totalCashHeldByRiders,
+            'stale_prices_count' => $stalePricesCount,
+            'recent_orders' => OrderResource::collection($recentOrders)->resolve(),
+        ]);
+    }
+
+    public function orders(Request $request): JsonResponse
+    {
+        $status = trim((string) $request->query('status', 'all'));
+        $search = trim((string) $request->query('search', ''));
+
+        $query = Order::query()
+            ->with(['customer', 'rider', 'items', 'latestPayment'])
+            ->latest('id');
+
+        if ($status !== '' && $status !== 'all') {
+            $statusEnum = OrderStatus::tryFrom($status);
+            if ($statusEnum !== null) {
+                $query->where('status', $statusEnum->value);
+            }
+        }
+
+        if ($search !== '') {
+            $like = '%'.$search.'%';
+            $query->where(function ($q) use ($like): void {
+                $q->where('code', 'like', $like)
+                    ->orWhere('delivery_area', 'like', $like)
+                    ->orWhere('delivery_address', 'like', $like)
+                    ->orWhereHas('customer', function ($cq) use ($like): void {
+                        $cq->where('name', 'like', $like)
+                            ->orWhere('phone', 'like', $like);
+                    });
+            });
+        }
+
+        $orders = $query->limit(60)->get();
+
+        $activeRiders = User::query()
+            ->riders()
+            ->active()
+            ->withCount('activeOrders')
+            ->orderByDesc('is_on_duty')
+            ->orderBy('name')
+            ->get(['id', 'name', 'phone', 'is_on_duty']);
+
+        return $this->success([
+            'orders' => OrderResource::collection($orders)->resolve(),
+            'active_riders' => $activeRiders->map(fn (User $rider): array => [
+                'id' => $rider->id,
+                'name' => $rider->name,
+                'phone' => $rider->phone,
+                'is_on_duty' => (bool) $rider->is_on_duty,
+                'active_orders_count' => (int) ($rider->active_orders_count ?? 0),
+            ])->values()->all(),
+        ]);
+    }
+
+    public function assignOrder(Request $request, string $code, AssignRiderAction $action): JsonResponse
+    {
+        $validated = $request->validate([
+            'rider_id' => ['required', 'integer', 'exists:users,id'],
+        ]);
+
+        $order = Order::query()->where('code', $code)->firstOrFail();
+        $rider = User::query()->findOrFail((int) $validated['rider_id']);
+
+        $updated = $action->execute($order, $rider);
+        $updated->load(['customer', 'rider', 'items', 'latestPayment']);
+
+        return $this->success(
+            OrderResource::make($updated)->resolve(),
+            "Order {$updated->code} assigned to {$rider->name}."
+        );
+    }
+
+    public function cancelOrder(Request $request, string $code, CancelOrderAction $action): JsonResponse
+    {
+        $validated = $request->validate([
+            'reason' => ['required', 'string', 'min:3', 'max:250'],
+        ]);
+
+        $order = Order::query()->where('code', $code)->firstOrFail();
+        $updated = $action->execute($order, (string) $validated['reason']);
+        $updated->load(['customer', 'rider', 'items', 'latestPayment']);
+
+        return $this->success(
+            OrderResource::make($updated)->resolve(),
+            "Order {$updated->code} cancelled."
+        );
+    }
+
+    public function riders(): JsonResponse
+    {
+        $riders = User::query()
+            ->riders()
+            ->active()
+            ->withCount('activeOrders')
+            ->withSum('unsettledCashPayments', 'amount')
+            ->orderByDesc('is_on_duty')
+            ->orderBy('name')
+            ->get([
+                'id', 'name', 'phone', 'email', 'is_on_duty', 'duty_started_at',
+                'last_lat', 'last_lng', 'last_location_at',
+            ]);
+
+        return $this->success(
+            $riders->map(fn (User $rider): array => [
+                'id' => $rider->id,
+                'name' => $rider->name,
+                'phone' => $rider->phone,
+                'email' => $rider->email,
+                'is_on_duty' => (bool) $rider->is_on_duty,
+                'is_fresh' => $rider->isLocationFresh(),
+                'active_orders_count' => (int) ($rider->active_orders_count ?? 0),
+                'cash_in_hand' => (float) ($rider->unsettled_cash_payments_sum_amount ?? 0),
+                'lat' => $rider->last_lat,
+                'lng' => $rider->last_lng,
+                'last_location_at' => $rider->last_location_at?->toIso8601String(),
+                'last_seen_human' => $rider->last_location_at?->diffForHumans() ?? 'No GPS ping yet',
+            ])->values()->all()
+        );
+    }
+
+    public function settleRiderCash(Request $request, User $rider, SettleRiderCashAction $action): JsonResponse
+    {
+        if (! $rider->isRider()) {
+            throw BusinessRuleException::because('Only delivery boy accounts can settle cash.');
+        }
+
+        $validated = $request->validate([
+            'notes' => ['nullable', 'string', 'max:250'],
+        ]);
+
+        $settlement = $action->execute($rider, $request->user(), $validated['notes'] ?? null);
+
+        return $this->success([
+            'settlement_id' => $settlement->id,
+            'rider_id' => $rider->id,
+            'rider_name' => $rider->name,
+            'amount' => (float) $settlement->amount,
+            'payments_count' => (int) $settlement->payments_count,
+            'settled_at' => $settlement->settled_at?->toIso8601String(),
+        ], "Settled ".Money::format($settlement->amount)." from {$rider->name}.");
+    }
+
+    public function payments(Request $request): JsonResponse
+    {
+        $status = trim((string) $request->query('status', 'pending_verification'));
+
+        $query = Payment::query()
+            ->with(['order.customer', 'collector:id,name', 'verifier:id,name'])
+            ->latest('id');
+
+        if ($status === 'pending_verification') {
+            $query->pendingBkash();
+        } elseif ($status !== '' && $status !== 'all') {
+            $enum = PaymentStatus::tryFrom($status);
+            if ($enum !== null) {
+                $query->where('status', $enum->value);
+            }
+        }
+
+        $payments = $query->limit(60)->get();
+
+        return $this->success(
+            $payments->map(fn (Payment $payment): array => [
+                'id' => $payment->id,
+                'order_code' => $payment->order?->code,
+                'customer_name' => $payment->order?->customer?->name,
+                'customer_phone' => $payment->order?->customer?->phone,
+                'collector_name' => $payment->collector?->name,
+                'method' => $payment->method->value,
+                'method_label' => $payment->method->label(),
+                'status' => $payment->status->value,
+                'status_label' => $payment->status->label(),
+                'amount' => (float) $payment->amount,
+                'bkash_trx_id' => $payment->bkash_trx_id,
+                'bkash_sender_phone' => $payment->bkash_sender,
+                'rejection_reason' => $payment->rejection_reason,
+                'collected_at' => $payment->collected_at?->toIso8601String(),
+                'verified_at' => $payment->verified_at?->toIso8601String(),
+            ])->values()->all()
+        );
+    }
+
+    public function verifyPayment(Request $request, Payment $payment, ReviewBkashPaymentAction $action): JsonResponse
+    {
+        $updated = $action->verify($payment, $request->user());
+
+        return $this->success([
+            'id' => $updated->id,
+            'status' => $updated->status->value,
+            'status_label' => $updated->status->label(),
+        ], 'bKash payment verified.');
+    }
+
+    public function rejectPayment(Request $request, Payment $payment, ReviewBkashPaymentAction $action): JsonResponse
+    {
+        $validated = $request->validate([
+            'reason' => ['required', 'string', 'min:3', 'max:250'],
+        ]);
+
+        $updated = $action->reject($payment, $request->user(), (string) $validated['reason']);
+
+        return $this->success([
+            'id' => $updated->id,
+            'status' => $updated->status->value,
+            'status_label' => $updated->status->label(),
+            'rejection_reason' => $updated->rejection_reason,
+        ], 'bKash payment rejected.');
+    }
+
+    public function prices(): JsonResponse
+    {
+        $products = Product::query()
+            ->active()
+            ->with('brand:id,name')
+            ->ordered()
+            ->get();
+
+        return $this->success(
+            $products->map(fn (Product $product): array => [
+                'id' => $product->id,
+                'name' => $product->name,
+                'brand_name' => $product->brand?->name,
+                'type' => $product->type->value,
+                'type_label' => $product->type->label(),
+                'size_kg' => $product->size_kg ? (float) $product->size_kg : null,
+                'current_price' => (float) $product->current_price,
+                'is_stale' => $product->isPriceStale(),
+                'price_updated_at' => $product->price_updated_at?->toIso8601String(),
+            ])->values()->all()
+        );
+    }
+
+    public function updatePrices(Request $request, UpdateProductPricesAction $action): JsonResponse
+    {
+        $validated = $request->validate([
+            'items' => ['required', 'array', 'min:1'],
+            'items.*.product_id' => ['required', 'integer', 'exists:products,id'],
+            'items.*.price' => ['required', 'numeric', 'gt:0'],
+        ]);
+
+        $priceMap = [];
+        foreach ($validated['items'] as $row) {
+            $priceMap[(int) $row['product_id']] = (float) $row['price'];
+        }
+
+        $updatedCount = $action->execute($priceMap, $request->user());
+
+        return $this->success([
+            'updated_count' => $updatedCount,
+        ], $updatedCount > 0
+            ? "Updated {$updatedCount} product price(s) for today."
+            : 'All prices are already up to date.');
+    }
+
+    public function tracking(): JsonResponse
+    {
+        $riders = User::query()
+            ->riders()
+            ->active()
+            ->select([
+                'id', 'name', 'phone', 'is_on_duty', 'duty_started_at',
+                'last_lat', 'last_lng', 'last_location_at',
+            ])
+            ->with([
+                'activeOrders' => fn ($query) => $query
+                    ->select(['id', 'code', 'rider_id', 'customer_id', 'status', 'delivery_area', 'delivery_address'])
+                    ->with('customer:id,name,phone')
+                    ->orderByRaw('CASE status WHEN ? THEN 0 ELSE 1 END', [OrderStatus::OutForDelivery->value])
+                    ->oldest('assigned_at'),
+            ])
+            ->orderByDesc('is_on_duty')
+            ->orderBy('name')
+            ->get();
+
+        $activeOrders = Order::query()
+            ->active()
+            ->whereNotNull('delivery_lat')
+            ->whereNotNull('delivery_lng')
+            ->select([
+                'id', 'code', 'customer_id', 'rider_id', 'status',
+                'delivery_address', 'delivery_area', 'delivery_lat', 'delivery_lng', 'total',
+            ])
+            ->with([
+                'customer:id,name,phone',
+                'rider:id,name,phone',
+            ])
+            ->latest('id')
+            ->get();
+
+        return $this->success([
+            'updated_at' => now()->toIso8601String(),
+            'stale_after_minutes' => (int) config('gasdelivery.tracking.stale_after_minutes'),
+            'riders' => $riders->map(function (User $rider): array {
+                $currentOrder = $rider->activeOrders->first();
+
+                return [
+                    'id' => $rider->id,
+                    'name' => $rider->name,
+                    'phone' => $rider->phone,
+                    'is_on_duty' => (bool) $rider->is_on_duty,
+                    'is_fresh' => $rider->isLocationFresh(),
+                    'lat' => $rider->last_lat,
+                    'lng' => $rider->last_lng,
+                    'last_location_at' => $rider->last_location_at?->toIso8601String(),
+                    'last_seen_human' => $rider->last_location_at?->diffForHumans() ?? 'No GPS ping yet',
+                    'active_orders_count' => $rider->activeOrders->count(),
+                    'current_order_code' => $currentOrder?->code,
+                    'current_order_area' => $currentOrder?->delivery_area,
+                    'current_customer_name' => $currentOrder?->customer?->name,
+                ];
+            })->values()->all(),
+            'orders' => $activeOrders->map(fn (Order $order): array => [
+                'code' => $order->code,
+                'status' => $order->status->value,
+                'status_label' => $order->status->label(),
+                'customer_name' => $order->customer?->name,
+                'customer_phone' => $order->customer?->phone,
+                'address' => $order->delivery_address,
+                'area' => $order->delivery_area,
+                'lat' => $order->delivery_lat,
+                'lng' => $order->delivery_lng,
+                'total' => (float) $order->total,
+                'rider_name' => $order->rider?->name,
+            ])->values()->all(),
+        ]);
+    }
+
+    public function customers(Request $request): JsonResponse
+    {
+        $search = trim((string) $request->query('search', ''));
+
+        $query = Customer::query()
+            ->with('user:id,email,google_id,auth_provider,google_avatar_url,fcm_token,last_login_at')
+            ->withCount('orders')
+            ->withSum('orders', 'total')
+            ->latest('id');
+
+        if ($search !== '') {
+            $like = '%'.$search.'%';
+            $query->where(function ($q) use ($like): void {
+                $q->where('name', 'like', $like)
+                    ->orWhere('phone', 'like', $like)
+                    ->orWhere('area', 'like', $like)
+                    ->orWhereHas('user', fn ($uq) => $uq->where('email', 'like', $like));
+            });
+        }
+
+        $customers = $query->limit(60)->get();
+
+        return $this->success(
+            $customers->map(fn (Customer $customer): array => [
+                'id' => $customer->id,
+                'name' => $customer->name,
+                'phone' => $customer->phone,
+                'email' => $customer->user?->email,
+                'area' => $customer->area,
+                'address' => $customer->address,
+                'orders_count' => (int) ($customer->orders_count ?? 0),
+                'total_spent' => (float) ($customer->orders_sum_total ?? 0),
+                'google_connected' => (bool) ($customer->user?->isGoogleAuthenticated() ?? false),
+                'has_push_token' => (bool) ($customer->user?->hasPushToken() ?? false),
+                'avatar_url' => $customer->user?->google_avatar_url,
+                'last_login_at' => $customer->user?->last_login_at?->toIso8601String(),
+            ])->values()->all()
+        );
+    }
+}

@@ -5,6 +5,7 @@ use App\Modules\Auth\Http\Controllers\RiderAuthController;
 use App\Modules\Auth\Http\Controllers\UnifiedAuthController;
 use App\Modules\Catalog\Http\Controllers\ProductController;
 use App\Modules\Customer\Http\Controllers\CustomerProfileController;
+use App\Modules\Dashboard\Http\Controllers\Api\AdminDashboardApiController;
 use App\Modules\Notification\Http\Controllers\DeviceTokenController;
 use App\Modules\Order\Http\Controllers\CustomerOrderController;
 use App\Modules\Order\Http\Controllers\RiderOrderController;
@@ -94,6 +95,61 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
             Route::post('/orders/{code}/deliver', [RiderOrderController::class, 'deliver'])
                 ->middleware(['permission:delivery.complete', 'throttle:orders'])
                 ->name('orders.deliver');
+        });
+
+    // ---- Admin & Manager Mobile Dashboard (token + role:admin,manager) -------
+    Route::middleware(['auth:sanctum', 'role:admin,manager'])
+        ->prefix('admin')
+        ->name('admin.')
+        ->group(function (): void {
+            Route::post('/auth/logout', [AdminDashboardApiController::class, 'logout'])->name('logout');
+            Route::get('/me', [AdminDashboardApiController::class, 'me'])->name('me');
+
+            Route::get('/dashboard', [AdminDashboardApiController::class, 'overview'])
+                ->middleware('permission:dashboard.view')
+                ->name('dashboard');
+
+            Route::get('/orders', [AdminDashboardApiController::class, 'orders'])
+                ->middleware('permission:orders.view')
+                ->name('orders.index');
+            Route::post('/orders/{code}/assign', [AdminDashboardApiController::class, 'assignOrder'])
+                ->middleware('permission:orders.assign')
+                ->name('orders.assign');
+            Route::post('/orders/{code}/cancel', [AdminDashboardApiController::class, 'cancelOrder'])
+                ->middleware('permission:orders.cancel')
+                ->name('orders.cancel');
+
+            Route::get('/riders', [AdminDashboardApiController::class, 'riders'])
+                ->middleware('permission:riders.view')
+                ->name('riders.index');
+            Route::post('/riders/{rider}/settle', [AdminDashboardApiController::class, 'settleRiderCash'])
+                ->middleware('permission:riders.settle_cash')
+                ->name('riders.settle');
+
+            Route::get('/payments', [AdminDashboardApiController::class, 'payments'])
+                ->middleware('permission:payments.view')
+                ->name('payments.index');
+            Route::post('/payments/{payment}/verify', [AdminDashboardApiController::class, 'verifyPayment'])
+                ->middleware('permission:payments.verify')
+                ->name('payments.verify');
+            Route::post('/payments/{payment}/reject', [AdminDashboardApiController::class, 'rejectPayment'])
+                ->middleware('permission:payments.verify')
+                ->name('payments.reject');
+
+            Route::get('/prices', [AdminDashboardApiController::class, 'prices'])
+                ->middleware('permission:prices.manage')
+                ->name('prices.index');
+            Route::post('/prices', [AdminDashboardApiController::class, 'updatePrices'])
+                ->middleware('permission:prices.manage')
+                ->name('prices.update');
+
+            Route::get('/tracking', [AdminDashboardApiController::class, 'tracking'])
+                ->middleware('permission:tracking.view')
+                ->name('tracking.index');
+
+            Route::get('/customers', [AdminDashboardApiController::class, 'customers'])
+                ->middleware('permission:customers.view')
+                ->name('customers.index');
         });
 
     // ---- Shared (any signed-in user) -------------------------------------------

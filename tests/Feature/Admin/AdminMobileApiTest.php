@@ -1,0 +1,271 @@
+<?php
+
+namespace Tests\Feature\Admin;
+
+use App\Models\User;
+use App\Modules\Auth\Enums\UserRole;
+use App\Modules\Catalog\Enums\ProductType;
+use App\Modules\Catalog\Models\Brand;
+use App\Modules\Catalog\Models\Product;
+use App\Modules\Customer\Models\Customer;
+use App\Modules\Order\Enums\OrderPaymentStatus;
+use App\Modules\Order\Enums\OrderStatus;
+use App\Modules\Order\Models\Order;
+use App\Modules\Payment\Enums\PaymentMethod;
+use App\Modules\Payment\Enums\PaymentStatus;
+use App\Modules\Payment\Models\Payment;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
+use Tests\TestCase;
+
+class AdminMobileApiTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function createStaff(UserRole $role, ?array $permissions = null): User
+    {
+        return User::factory()->create([
+            'name' => $role === UserRole::Admin ? 'Super Admin' : 'Operations Manager',
+            'email' => $role->value.'@gasdelivery.test',
+            'password' => Hash::make('Secret@123'),
+            'role' => $role,
+            'permissions' => $permissions,
+            'is_active' => true,
+        ]);
+    }
+
+    public function test_admin_and_manager_can_login_via_unified_api(): void
+    {
+        $admin = $this->createStaff(UserRole::Admin);
+        $manager = $this->createStaff(UserRole::Manager);
+
+        $adminRes = $this->postJson('/api/v1/auth/login', [
+            'email' => $admin->email,
+            'password' => 'Secret@123',
+            'device_name' => 'Android Pixel',
+        ])->assertOk();
+
+        $adminRes->assertJsonPath('success', true)
+            ->assertJsonPath('data.role', 'admin')
+            ->assertJsonPath('data.admin.email', $admin->email)
+            ->assertJsonPath('data.rider', null)
+            ->assertJsonPath('data.customer', null);
+
+        $this->assertContains('prices.manage', $adminRes->json('data.admin.permissions'));
+        $this->assertContains('employees.manage', $adminRes->json('data.admin.permissions'));
+
+        $managerRes = $this->postJson('/api/v1/auth/login', [
+            'email' => $manager->email,
+            'password' => 'Secret@123',
+            'device_name' => 'Android Galaxy',
+        ])->assertOk();
+
+        $managerRes->assertJsonPath('data.role', 'manager')
+            ->assertJsonPath('data.admin.role', 'manager');
+
+        $this->assertContains('dashboard.view', $managerRes->json('data.admin.permissions'));
+        $this->assertNotContains('prices.manage', $managerRes->json('data.admin.permissions'));
+    }
+
+    public function test_role_and_permission_boundaries_are_enforced_on_admin_mobile_api(): void
+    {
+        $manager = $this->createStaff(UserRole::Manager);
+        $rider = User::factory()->create(['role' => UserRole::Rider, 'is_active' => true]);
+
+        // Rider cannot access /api/v1/admin/*
+        $this->actingAs($rider, 'sanctum')
+            ->getJson('/api/v1/admin/dashboard')
+            ->assertForbidden();
+
+        // Manager has dashboard.view and orders.view by default
+        $this->actingAs($manager, 'sanctum')
+            ->getJson('/api/v1/admin/dashboard')
+            ->assertOk();
+
+        // Manager does NOT have prices.manage or riders.settle_cash by default
+        $this->actingAs($manager, 'sanctum')
+            ->getJson('/api/v1/admin/prices')
+            ->assertForbidden();
+
+        $this->actingAs($manager, 'sanctum')
+            ->postJson("/api/v1/admin/riders/{$rider->id}/settle")
+            ->assertForbidden();
+    }
+
+    public function test_admin_can_operate_full_dashboard_workflow_via_mobile_api(): void
+    {
+        $admin = $this->createStaff(UserRole::Admin);
+        $rider = User::factory()->create([
+            'name' => 'Rahim Rider',
+            'phone' => '01711000099',
+            'role' => UserRole::Rider,
+            'is_active' => true,
+            'is_on_duty' => true,
+            'last_lat' => 23.8103,
+            'last_lng' => 90.4125,
+            'last_location_at' => now(),
+        ]);
+
+        $customer = Customer::create([
+            'name' => 'Karim Mia',
+            'phone' => '01812345678',
+            'address' => 'House 12, Road 5, Ashulia',
+            'area' => 'Ashulia',
+            'lat' => 23.8901,
+            'lng' => 90.3202,
+        ]);
+
+        $brand = Brand::create(['name' => 'Bashundhara', 'slug' => 'bashundhara', 'is_active' => true]);
+        $product = Product::create([
+            'brand_id' => $brand->id,
+            'name' => '12kg Refill',
+            'sku' => 'BASH-12-REFILL',
+            'type' => ProductType::Refill,
+            'size_kg' => 12,
+            'current_price' => 1450,
+            'is_active' => true,
+        ]);
+
+        $order = Order::create([
+            'code' => 'GD-2026-0001',
+            'customer_id' => $customer->id,
+            'status' => OrderStatus::Pending,
+            'payment_status' => OrderPaymentStatus::Unpaid,
+            'delivery_address' => 'House 12, Road 5, Ashulia',
+            'delivery_area' => 'Ashulia',
+            'delivery_lat' => 23.8901,
+            'delivery_lng' => 90.3202,
+            'subtotal' => 1450,
+            'delivery_fee' => 0,
+            'discount' => 0,
+            'total' => 1450,
+            'amount_paid' => 0,
+        ]);
+
+        $orderToCancel = Order::create([
+            'code' => 'GD-2026-0002',
+            'customer_id' => $customer->id,
+            'status' => OrderStatus::Pending,
+            'payment_status' => OrderPaymentStatus::Unpaid,
+            'delivery_address' => 'Savar',
+            'delivery_area' => 'Savar',
+            'subtotal' => 1450,
+            'delivery_fee' => 0,
+            'discount' => 0,
+            'total' => 1450,
+            'amount_paid' => 0,
+        ]);
+
+        $cashPayment = Payment::create([
+            'order_id' => $order->id,
+            'method' => PaymentMethod::Cash,
+            'status' => PaymentStatus::Collected,
+            'amount' => 1450,
+            'collected_by' => $rider->id,
+            'collected_at' => now(),
+        ]);
+
+        $bkashPayment = Payment::create([
+            'order_id' => $orderToCancel->id,
+            'method' => PaymentMethod::Bkash,
+            'status' => PaymentStatus::PendingVerification,
+            'amount' => 1450,
+            'bkash_trx_id' => 'TRX99887766',
+            'bkash_sender' => '01812345678',
+            'collected_by' => $rider->id,
+            'collected_at' => now(),
+        ]);
+
+        // 1. Overview KPIs
+        $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/admin/dashboard')
+            ->assertOk()
+            ->assertJsonPath('data.total_orders_today', 2)
+            ->assertJsonPath('data.riders_on_duty', 1)
+            ->assertJsonPath('data.pending_bkash_count', 1)
+            ->assertJsonPath('data.total_cash_held_by_riders', 1450);
+
+        // 2. Orders list & assign rider
+        $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/admin/orders?status=pending')
+            ->assertOk()
+            ->assertJsonCount(2, 'data.orders')
+            ->assertJsonCount(1, 'data.active_riders');
+
+        $this->actingAs($admin, 'sanctum')
+            ->postJson("/api/v1/admin/orders/{$order->code}/assign", ['rider_id' => $rider->id])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'assigned')
+            ->assertJsonPath('data.rider.id', $rider->id);
+
+        // 3. Cancel order
+        $this->actingAs($admin, 'sanctum')
+            ->postJson("/api/v1/admin/orders/{$orderToCancel->code}/cancel", ['reason' => 'Customer requested cancellation'])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'cancelled');
+
+        // 4. Riders list & settle cash
+        $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/admin/riders')
+            ->assertOk()
+            ->assertJsonPath('data.0.cash_in_hand', 1450);
+
+        $this->actingAs($admin, 'sanctum')
+            ->postJson("/api/v1/admin/riders/{$rider->id}/settle", ['notes' => 'Handed over in office'])
+            ->assertOk()
+            ->assertJsonPath('data.amount', 1450);
+
+        $this->assertNotNull($cashPayment->fresh()->cash_settlement_id);
+
+        // 5. Payments list & verify bKash
+        $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/admin/payments?status=pending_verification')
+            ->assertOk()
+            ->assertJsonCount(1, 'data');
+
+        $this->actingAs($admin, 'sanctum')
+            ->postJson("/api/v1/admin/payments/{$bkashPayment->id}/verify")
+            ->assertOk()
+            ->assertJsonPath('data.status', 'verified');
+
+        // 6. Prices list & update
+        $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/admin/prices')
+            ->assertOk()
+            ->assertJsonCount(1, 'data');
+
+        $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/admin/prices', [
+                'items' => [
+                    ['product_id' => $product->id, 'price' => 1490],
+                ],
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.updated_count', 1);
+
+        $this->assertEquals(1490.0, (float) $product->fresh()->current_price);
+
+        // 7. Live tracking & customers directory
+        $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/admin/tracking')
+            ->assertOk()
+            ->assertJsonCount(1, 'data.riders')
+            ->assertJsonCount(1, 'data.orders');
+
+        $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/admin/customers?search=Karim')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.name', 'Karim Mia');
+
+        // 8. Me & Logout
+        $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/admin/me')
+            ->assertOk()
+            ->assertJsonPath('data.role', 'admin');
+
+        $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/admin/auth/logout')
+            ->assertOk();
+    }
+}

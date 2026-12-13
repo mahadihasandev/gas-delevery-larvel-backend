@@ -6,6 +6,7 @@ use App\Core\Http\Concerns\ApiResponses;
 use App\Models\User;
 use App\Modules\Auth\Enums\UserRole;
 use App\Modules\Auth\Http\Requests\UnifiedLoginRequest;
+use App\Modules\Auth\Http\Resources\AdminProfileResource;
 use App\Modules\Customer\Http\Resources\CustomerProfileResource;
 use App\Modules\Rider\Http\Resources\RiderProfileResource;
 use Illuminate\Http\JsonResponse;
@@ -14,7 +15,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Single Email + Password sign-in endpoint for both Customers and Delivery Riders.
+ * Single Email + Password sign-in endpoint for Customers, Delivery Riders, Admins, and Managers.
  * Automatically detects the account role so the mobile app opens the right experience.
  */
 class UnifiedAuthController extends Controller
@@ -32,12 +33,6 @@ class UnifiedAuthController extends Controller
         if ($user === null || ! Hash::check($password, $user->password)) {
             throw ValidationException::withMessages([
                 'email' => 'Email or password is incorrect.',
-            ]);
-        }
-
-        if ($user->canAccessDashboard()) {
-            throw ValidationException::withMessages([
-                'email' => 'Admin and Manager accounts sign in on the web dashboard.',
             ]);
         }
 
@@ -72,6 +67,18 @@ class UnifiedAuthController extends Controller
             $user->forceFill($updates)->saveQuietly();
         });
 
+        if ($user->canAccessDashboard()) {
+            return $this->success([
+                'role' => $user->role->value,
+                'token' => $token->plainTextToken,
+                'token_type' => 'Bearer',
+                'expires_at' => $token->accessToken->expires_at?->toIso8601String(),
+                'rider' => null,
+                'customer' => null,
+                'admin' => AdminProfileResource::make($user),
+            ], 'Welcome back, '.$user->name.'!');
+        }
+
         if ($user->isRider()) {
             if ($lat !== null && $lng !== null) {
                 $user->last_lat = $lat;
@@ -86,6 +93,7 @@ class UnifiedAuthController extends Controller
                 'expires_at' => $token->accessToken->expires_at?->toIso8601String(),
                 'rider' => RiderProfileResource::make($user),
                 'customer' => null,
+                'admin' => null,
             ], 'Welcome back, '.$user->name.'!');
         }
 
@@ -111,6 +119,7 @@ class UnifiedAuthController extends Controller
             'expires_at' => $token->accessToken->expires_at?->toIso8601String(),
             'rider' => null,
             'customer' => CustomerProfileResource::make($user),
+            'admin' => null,
         ], 'Welcome back, '.$user->name.'!');
     }
 }
