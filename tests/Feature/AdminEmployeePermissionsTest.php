@@ -126,7 +126,7 @@ class AdminEmployeePermissionsTest extends TestCase
             'password' => 'Manager@123',
         ])->assertRedirect(route('admin.dashboard'));
 
-        // Manager can view orders & assign delivery boy
+        // Manager can view orders & assign delivery man
         $this->actingAs($manager)->get(route('admin.orders.index'))->assertOk();
         $this->actingAs($manager)->get(route('admin.orders.show', $order))->assertOk();
         $this->actingAs($manager)->post(route('admin.orders.assign', $order), [
@@ -203,11 +203,11 @@ class AdminEmployeePermissionsTest extends TestCase
         ])->assertForbidden();
     }
 
-    public function test_delivery_boy_and_customer_cannot_access_dashboard_or_manipulate_accounts(): void
+    public function test_delivery_man_and_customer_cannot_access_dashboard_or_manipulate_accounts(): void
     {
         $admin = User::factory()->admin()->create();
         $rider = User::factory()->rider()->create([
-            'email' => 'deliveryboy@gasdelivery.test',
+            'email' => 'deliveryman@gasdelivery.test',
             'password' => 'Rider@123',
         ]);
         $customer = User::factory()->customer()->create([
@@ -216,9 +216,9 @@ class AdminEmployeePermissionsTest extends TestCase
         ]);
         $order = $this->createSampleOrder($admin);
 
-        // Delivery boy cannot log into dashboard
+        // Delivery man cannot log into dashboard
         $this->post(route('admin.login.store'), [
-            'email' => 'deliveryboy@gasdelivery.test',
+            'email' => 'deliveryman@gasdelivery.test',
             'password' => 'Rider@123',
         ])->assertSessionHasErrors('email');
 
@@ -228,7 +228,7 @@ class AdminEmployeePermissionsTest extends TestCase
             'password' => 'Customer@123',
         ])->assertSessionHasErrors('email');
 
-        // Delivery boy & customer receive 403 on dashboard, order assign, and employee routes
+        // Delivery man & customer receive 403 on dashboard, order assign, and employee routes
         foreach ([$rider, $customer] as $nonDashboardUser) {
             $this->actingAs($nonDashboardUser)->get(route('admin.dashboard'))->assertForbidden();
             $this->actingAs($nonDashboardUser)->get(route('admin.orders.index'))->assertForbidden();

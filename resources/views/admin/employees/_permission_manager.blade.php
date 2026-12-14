@@ -19,7 +19,7 @@
                 <span><strong class="text-[#0F2942]">Manager Account:</strong> Can log into the dashboard, view orders, and assign deliveries. Employee account management is strictly locked to Admins.</span>
             </template>
             <template x-if="role === 'rider'">
-                <span><strong class="text-[#0F2942]">Delivery Boy Account:</strong> Uses the Android Delivery App only. Cannot access the dashboard, assign orders, or manipulate accounts.</span>
+                <span><strong class="text-[#0F2942]">Delivery Man Account:</strong> Uses the Android Delivery App only. Cannot access the dashboard, assign orders, or manipulate accounts.</span>
             </template>
             <template x-if="role === 'customer'">
                 <span><strong class="text-[#0F2942]">Customer Account:</strong> Uses the Android Storefront only to order cylinders and track deliveries. No staff permissions apply.</span>
@@ -54,7 +54,7 @@
     {{-- Customer info banner --}}
     <div x-show="role === 'customer'" x-cloak class="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-6 text-center">
         <p class="text-sm font-semibold text-[#0F2942]">Customer accounts have no dashboard or dispatch permissions</p>
-        <p class="text-xs text-slate-500 mt-1">Customers can only place gas orders, view their own order history, and track their assigned delivery boy in the mobile app.</p>
+        <p class="text-xs text-slate-500 mt-1">Customers can only place gas orders, view their own order history, and track their assigned delivery man in the mobile app.</p>
     </div>
 
     {{-- Permission Groups --}}
@@ -65,7 +65,7 @@
                     <h3 class="text-xs font-bold uppercase tracking-wider text-[#0F2942]">{{ $groupName }}</h3>
                     @if(str_contains($groupName, 'Admin Only'))
                         <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-orange-100 text-[#BF360C]">Admin Exclusive</span>
-                    @elseif(str_contains($groupName, 'Delivery Boy'))
+                    @elseif(str_contains($groupName, 'Delivery Man'))
                         <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">Mobile App</span>
                     @endif
                 </div>

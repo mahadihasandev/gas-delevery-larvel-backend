@@ -1,5 +1,5 @@
 import './bootstrap';
-import 'leaflet/dist/leaflet.css';
+import 'maplibre-gl/dist/maplibre-gl.css';
 import Alpine from 'alpinejs';
 import imageCropper from './image-cropper';
 import liveMap from './live-map';

@@ -60,12 +60,12 @@ test.describe('GasDelivery Blade Admin Dashboard (Playwright Browser E2E)', () =
         await page.goto('/admin/employees', { waitUntil: 'domcontentloaded' });
         await expect(page.locator('body')).toContainText('Employees & Account Permissions');
         await expect(page.locator('body')).toContainText('Kamrul Hasan');
-        await expect(page.locator('body')).toContainText('Delivery Boys');
+        await expect(page.locator('body')).toContainText('Delivery Men');
 
         // Open Manager's Edit & Permission Manager page
         await page.locator('tr', { hasText: 'manager@gasdelivery.test' }).getByRole('link', { name: /Edit & Permissions/i }).click();
         await expect(page.locator('body')).toContainText('Permission Manager');
-        await expect(page.locator('body')).toContainText('Assign Delivery Boys');
+        await expect(page.locator('body')).toContainText('Assign Delivery Men');
         await expect(page.locator('body')).toContainText('Admin Exclusive');
     });
 

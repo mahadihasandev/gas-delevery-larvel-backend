@@ -538,7 +538,7 @@ class AdminDashboardApiController extends Controller
     public function settleRiderCash(Request $request, User $rider, SettleRiderCashAction $action): JsonResponse
     {
         if (! $rider->isRider()) {
-            throw BusinessRuleException::because('Only delivery boy accounts can settle cash.');
+            throw BusinessRuleException::because('Only delivery man accounts can settle cash.');
         }
 
         $validated = $request->validate([

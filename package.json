@@ -20,6 +20,7 @@
         "@neon/config": "^1.14.20",
         "@neon/env": "^2.1.23",
         "alpinejs": "^3.17.6",
-        "leaflet": "^1.9.4"
+        "leaflet": "^1.9.4",
+        "maplibre-gl": "^6.22.0"
     }
 }

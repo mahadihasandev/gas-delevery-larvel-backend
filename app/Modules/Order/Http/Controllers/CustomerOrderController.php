@@ -54,7 +54,7 @@ class CustomerOrderController extends Controller
     {
         $order = $action->execute($request->user(), $request->validated());
 
-        return $this->created(OrderResource::make($order), 'Order placed! We will assign a delivery boy shortly.');
+        return $this->created(OrderResource::make($order), 'Order placed! We will assign a delivery man shortly.');
     }
 
     /** GET /v1/customer/orders/{code} */
@@ -135,7 +135,7 @@ class CustomerOrderController extends Controller
 
         if ($order->status !== OrderStatus::Pending) {
             throw BusinessRuleException::because(
-                'Orders can only be cancelled before a delivery boy is assigned. Please call support for help.'
+                'Orders can only be cancelled before a delivery man is assigned. Please call support for help.'
             );
         }
 

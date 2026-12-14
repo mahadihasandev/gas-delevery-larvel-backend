@@ -38,7 +38,7 @@
         </a>
         <a href="{{ route('admin.employees.index', ['role' => 'rider']) }}" class="block group">
             <x-stat-card
-                label="ডেলিভারি বয় (Delivery Boys)"
+                label="ডেলিভারি ম্যান (Delivery Men)"
                 :value="number_format($roleCounts['rider'])"
                 sublabel="মোবাইল ডেলিভারি অ্যাপ"
                 tone="emerald"

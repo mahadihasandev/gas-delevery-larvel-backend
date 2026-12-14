@@ -22,7 +22,7 @@
                 label="Email Address"
                 type="email"
                 :value="$rider->email"
-                hint="Used by the delivery boy to sign into the app."
+                hint="Used by the delivery man to sign into the app."
                 required
             />
 

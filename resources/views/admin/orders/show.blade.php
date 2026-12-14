@@ -303,7 +303,7 @@
                             </x-button>
                         </form>
                     @else
-                        <p class="text-xs text-slate-500">You do not have permission to assign or reassign delivery boys.</p>
+                        <p class="text-xs text-slate-500">You do not have permission to assign or reassign delivery men.</p>
                     @endif
                 @endif
             </x-card>

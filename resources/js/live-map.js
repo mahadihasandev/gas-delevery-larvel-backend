@@ -1,6 +1,36 @@
-import L from 'leaflet';
+import * as maplibregl from 'maplibre-gl';
 
-const DHAKA_CENTER = [23.7808, 90.4000];
+// MapLibre uses [lng, lat] coordinates
+const DHAKA_CENTER = [90.4000, 23.7808];
+
+// OpenFreeMap Liberty: 100% free, zero-API-key GPU vector tiles (razor-sharp on any DPI / 4K screen)
+const VECTOR_STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
+
+const SATELLITE_STYLE = {
+    version: 8,
+    sources: {
+        esri: {
+            type: 'raster',
+            tiles: [
+                'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+            ],
+            tileSize: 256,
+            attribution: 'Tiles &copy; Esri World Imagery',
+        },
+    },
+    layers: [
+        {
+            id: 'esri-satellite',
+            type: 'raster',
+            source: 'esri',
+            minzoom: 0,
+            maxzoom: 19,
+        },
+    ],
+};
+
+const ROUTES_SOURCE_ID = 'rider-order-routes';
+const ROUTES_LAYER_ID = 'rider-order-routes-layer';
 
 const STATUS_BADGE_CLASSES = {
     amber: 'background:#FEF3C7;color:#92400E;',
@@ -30,53 +60,48 @@ function prefersReducedMotion() {
     return window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
-function riderDivIcon(rider) {
+function buildRiderElement(rider) {
     const isFreshAndActive = Boolean(rider.is_on_duty && rider.is_fresh);
     const bg = isFreshAndActive ? '#E65100' : '#64748B';
-    const opacity = isFreshAndActive ? '1' : '0.78';
+    const opacity = isFreshAndActive ? '1' : '0.8';
     const pulse = isFreshAndActive
         ? '<span class="rider-pulse-ring" style="position:absolute;inset:-4px;border-radius:9999px;background:#E65100;"></span>'
         : '';
     const initials = escapeHtml((rider.name || 'R').slice(0, 2).toUpperCase());
     const nameLabel = escapeHtml(rider.name);
 
-    return L.divIcon({
-        className: 'gd-div-icon',
-        iconSize: [110, 52],
-        iconAnchor: [55, 22],
-        popupAnchor: [0, -20],
-        html: `
-            <div style="display:flex;flex-direction:column;align-items:center;opacity:${opacity};pointer-events:auto;">
-                <div style="position:relative;width:34px;height:34px;border-radius:9999px;background:${bg};border:2.5px solid #FFFFFF;box-shadow:0 4px 10px rgba(15,41,66,0.28);display:flex;align-items:center;justify-content:center;color:#FFFFFF;font-weight:700;font-size:12px;">
-                    ${pulse}
-                    <span style="position:relative;z-index:1;">${initials}</span>
-                </div>
-                <span style="margin-top:3px;padding:1px 7px;border-radius:9999px;background:#0F2942;color:#FFFFFF;font-size:11px;font-weight:600;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,0.2);">
-                    ${nameLabel}
-                </span>
+    const el = document.createElement('div');
+    el.style.cursor = 'pointer';
+    el.innerHTML = `
+        <div style="display:flex;flex-direction:column;align-items:center;opacity:${opacity};pointer-events:auto;">
+            <div style="position:relative;width:34px;height:34px;border-radius:9999px;background:${bg};border:2.5px solid #FFFFFF;box-shadow:0 4px 10px rgba(15,41,66,0.28);display:flex;align-items:center;justify-content:center;color:#FFFFFF;font-weight:700;font-size:12px;">
+                ${pulse}
+                <span style="position:relative;z-index:1;">${initials}</span>
             </div>
-        `,
-    });
+            <span style="margin-top:3px;padding:1px 7px;border-radius:9999px;background:#0F2942;color:#FFFFFF;font-size:11px;font-weight:600;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,0.2);">
+                ${nameLabel}
+            </span>
+        </div>
+    `;
+    return el;
 }
 
-function orderDivIcon(order) {
+function buildOrderElement(order) {
     const fill = ORDER_PIN_COLORS[order.status] || '#0F2942';
     const code = escapeHtml(order.code);
 
-    return L.divIcon({
-        className: 'gd-div-icon',
-        iconSize: [30, 36],
-        iconAnchor: [15, 34],
-        popupAnchor: [0, -30],
-        html: `
-            <div title="${code}" style="display:flex;flex-direction:column;align-items:center;">
-                <svg width="28" height="34" viewBox="0 0 28 34" fill="none" xmlns="http://www.w3.org/2000/svg" style="filter:drop-shadow(0 3px 5px rgba(15,41,66,0.28));">
-                    <path d="M14 0C6.268 0 0 6.268 0 14C0 23.5 14 34 14 34C14 34 28 23.5 28 14C28 6.268 21.732 0 14 0Z" fill="${fill}"/>
-                    <circle cx="14" cy="13.5" r="5.5" fill="#FFFFFF"/>
-                </svg>
-            </div>
-        `,
-    });
+    const el = document.createElement('div');
+    el.style.cursor = 'pointer';
+    el.title = code;
+    el.innerHTML = `
+        <div style="display:flex;flex-direction:column;align-items:center;">
+            <svg width="28" height="34" viewBox="0 0 28 34" fill="none" xmlns="http://www.w3.org/2000/svg" style="filter:drop-shadow(0 3px 5px rgba(15,41,66,0.28));">
+                <path d="M14 0C6.268 0 0 6.268 0 14C0 23.5 14 34 14 34C14 34 28 23.5 28 14C28 6.268 21.732 0 14 0Z" fill="${fill}"/>
+                <circle cx="14" cy="13.5" r="5.5" fill="#FFFFFF"/>
+            </svg>
+        </div>
+    `;
+    return el;
 }
 
 function riderPopupHtml(rider) {
@@ -151,14 +176,12 @@ export default function liveMap({ endpoint, pollIntervalMs = 10000 }) {
         orders: [],
         updatedAtLabel: 'Connecting…',
         selectedRiderId: null,
+        mapStyleMode: 'vector',
         map: null,
-        tileLayer: null,
-        tileErrors: 0,
-        usingFallbackTiles: false,
+        styleReady: false,
         resizeObserver: null,
         riderEntries: new Map(),
         orderMarkers: new Map(),
-        routeLines: new Map(),
         pollTimer: null,
         hasFittedOnce: false,
 
@@ -174,74 +197,85 @@ export default function liveMap({ endpoint, pollIntervalMs = 10000 }) {
                 return;
             }
 
-            this.map = L.map(container, {
+            this.map = new maplibregl.Map({
+                container,
+                style: VECTOR_STYLE_URL,
                 center: DHAKA_CENTER,
-                zoom: 12,
-                zoomControl: true,
+                zoom: 12.5,
+                maxZoom: 20,
+                pixelRatio: window.devicePixelRatio || 2,
+                attributionControl: { compact: true },
             });
 
-            // Esri World Street Map: crisp, free, zero-API-key street map (never returns OSM's 403 Access Blocked tile)
-            const esriStreets = L.tileLayer(
-                'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
-                {
-                    maxZoom: 19,
-                    attribution: 'Tiles &copy; Esri &mdash; OpenStreetMap contributors',
-                }
-            );
+            this.map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
 
-            const osmHot = L.tileLayer(
-                'https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png',
-                {
-                    maxZoom: 19,
-                    subdomains: 'abc',
-                    attribution: '&copy; OpenStreetMap contributors, Humanitarian OSM Team',
-                }
-            );
+            // Lightweight Vector / Satellite toggle control
+            const self = this;
+            const styleToggleControl = {
+                onAdd() {
+                    const wrapper = document.createElement('div');
+                    wrapper.className = 'maplibregl-ctrl maplibregl-ctrl-group';
+                    const btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.title = 'Switch Street / Satellite';
+                    btn.textContent = 'SAT';
+                    btn.style.cssText = 'font-size:10px;font-weight:700;width:30px;height:30px;color:#0F2942;';
+                    btn.addEventListener('click', () => {
+                        self.mapStyleMode = self.mapStyleMode === 'vector' ? 'satellite' : 'vector';
+                        btn.textContent = self.mapStyleMode === 'vector' ? 'SAT' : 'MAP';
+                        self.styleReady = false;
+                        self.map.setStyle(self.mapStyleMode === 'vector' ? VECTOR_STYLE_URL : SATELLITE_STYLE);
+                    });
+                    wrapper.appendChild(btn);
+                    return wrapper;
+                },
+                onRemove() {},
+            };
+            this.map.addControl(styleToggleControl, 'top-right');
 
-            const esriSatellite = L.tileLayer(
-                'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-                {
-                    maxZoom: 19,
-                    attribution: 'Tiles &copy; Esri World Imagery',
-                }
-            );
-
-            // Automatic fallback to OpenStreetMap France HOT style if Esri fails to load tiles
-            esriStreets.on('tileerror', () => {
-                this.tileErrors += 1;
-                if (this.tileErrors >= 3 && !this.usingFallbackTiles && this.map) {
-                    this.usingFallbackTiles = true;
-                    this.map.removeLayer(esriStreets);
-                    this.tileLayer = osmHot.addTo(this.map);
-                }
+            this.map.on('style.load', () => {
+                this.styleReady = true;
+                this.ensureRoutesLayer();
+                this.syncRoutes();
             });
 
-            this.tileLayer = esriStreets.addTo(this.map);
-
-            L.control
-                .layers(
-                    {
-                        'Street Map': esriStreets,
-                        'OSM Dhaka': osmHot,
-                        Satellite: esriSatellite,
-                    },
-                    null,
-                    { position: 'topright', collapsed: true }
-                )
-                .addTo(this.map);
-
-            // Ensure Leaflet recalculates size once flex/grid layout settles or resizes
             if (typeof ResizeObserver !== 'undefined') {
                 this.resizeObserver = new ResizeObserver(() => {
-                    this.map?.invalidateSize();
+                    this.map?.resize();
                 });
                 this.resizeObserver.observe(container);
             }
-            setTimeout(() => this.map?.invalidateSize(), 150);
-            setTimeout(() => this.map?.invalidateSize(), 600);
+            setTimeout(() => this.map?.resize(), 150);
+            setTimeout(() => this.map?.resize(), 600);
 
             this.fetchData();
             this.pollTimer = setInterval(() => this.fetchData(), pollIntervalMs);
+        },
+
+        ensureRoutesLayer() {
+            if (!this.map || !this.styleReady) {
+                return;
+            }
+            if (!this.map.getSource(ROUTES_SOURCE_ID)) {
+                this.map.addSource(ROUTES_SOURCE_ID, {
+                    type: 'geojson',
+                    data: { type: 'FeatureCollection', features: [] },
+                });
+            }
+            if (!this.map.getLayer(ROUTES_LAYER_ID)) {
+                this.map.addLayer({
+                    id: ROUTES_LAYER_ID,
+                    type: 'line',
+                    source: ROUTES_SOURCE_ID,
+                    layout: { 'line-join': 'round', 'line-cap': 'round' },
+                    paint: {
+                        'line-color': ['get', 'color'],
+                        'line-width': 3.2,
+                        'line-opacity': 0.78,
+                        'line-dasharray': [2, 2],
+                    },
+                });
+            }
         },
 
         destroy() {
@@ -253,11 +287,13 @@ export default function liveMap({ endpoint, pollIntervalMs = 10000 }) {
                 if (entry.animFrame) {
                     cancelAnimationFrame(entry.animFrame);
                 }
+                entry.marker.remove();
             }
-            for (const line of this.routeLines.values()) {
-                line.remove();
+            this.riderEntries.clear();
+            for (const entry of this.orderMarkers.values()) {
+                entry.marker.remove();
             }
-            this.routeLines.clear();
+            this.orderMarkers.clear();
             if (this.resizeObserver) {
                 this.resizeObserver.disconnect();
                 this.resizeObserver = null;
@@ -314,33 +350,53 @@ export default function liveMap({ endpoint, pollIntervalMs = 10000 }) {
                 }
 
                 seenRiderIds.add(rider.id);
-                const nextLatLng = [Number(rider.lat), Number(rider.lng)];
+                const nextLngLat = [Number(rider.lng), Number(rider.lat)];
                 const existing = this.riderEntries.get(rider.id);
-
                 const iconKey = `${rider.is_on_duty ? 1 : 0}-${rider.is_fresh ? 1 : 0}-${rider.name}`;
 
                 if (!existing) {
-                    const marker = L.marker(nextLatLng, {
-                        icon: riderDivIcon(rider),
-                        zIndexOffset: rider.is_on_duty && rider.is_fresh ? 500 : 100,
+                    const popup = new maplibregl.Popup({ offset: 24, maxWidth: '260px' })
+                        .setHTML(riderPopupHtml(rider));
+                    const marker = new maplibregl.Marker({
+                        element: buildRiderElement(rider),
+                        anchor: 'center',
                     })
-                        .addTo(this.map)
-                        .bindPopup(riderPopupHtml(rider));
+                        .setLngLat(nextLngLat)
+                        .setPopup(popup)
+                        .addTo(this.map);
+
+                    marker.getElement().style.zIndex = rider.is_on_duty && rider.is_fresh ? '15' : '10';
 
                     this.riderEntries.set(rider.id, {
                         marker,
+                        popup,
                         iconKey,
                         animFrame: null,
                     });
                 } else {
-                    // Only replace icon when status/name changes so pulse ring animation never flickers
                     if (existing.iconKey !== iconKey) {
-                        existing.marker.setIcon(riderDivIcon(rider));
+                        const wasOpen = existing.popup.isOpen();
+                        existing.marker.remove();
+                        const popup = new maplibregl.Popup({ offset: 24, maxWidth: '260px' })
+                            .setHTML(riderPopupHtml(rider));
+                        const marker = new maplibregl.Marker({
+                            element: buildRiderElement(rider),
+                            anchor: 'center',
+                        })
+                            .setLngLat(nextLngLat)
+                            .setPopup(popup)
+                            .addTo(this.map);
+                        marker.getElement().style.zIndex = rider.is_on_duty && rider.is_fresh ? '15' : '10';
+                        if (wasOpen) {
+                            marker.togglePopup();
+                        }
+                        existing.marker = marker;
+                        existing.popup = popup;
                         existing.iconKey = iconKey;
+                    } else {
+                        existing.popup.setHTML(riderPopupHtml(rider));
+                        this.animateMarker(existing, nextLngLat);
                     }
-                    existing.marker.setZIndexOffset(rider.is_on_duty && rider.is_fresh ? 500 : 100);
-                    existing.marker.setPopupContent(riderPopupHtml(rider));
-                    this.animateMarker(existing, nextLatLng);
                 }
             }
 
@@ -362,72 +418,97 @@ export default function liveMap({ endpoint, pollIntervalMs = 10000 }) {
                 }
 
                 seenOrderCodes.add(order.code);
-                const latLng = [Number(order.lat), Number(order.lng)];
+                const lngLat = [Number(order.lng), Number(order.lat)];
                 const existing = this.orderMarkers.get(order.code);
+                const statusKey = `${order.status}`;
 
                 if (!existing) {
-                    const marker = L.marker(latLng, {
-                        icon: orderDivIcon(order),
-                        zIndexOffset: 50,
+                    const popup = new maplibregl.Popup({ offset: 28, maxWidth: '260px' })
+                        .setHTML(orderPopupHtml(order));
+                    const marker = new maplibregl.Marker({
+                        element: buildOrderElement(order),
+                        anchor: 'bottom',
                     })
-                        .addTo(this.map)
-                        .bindPopup(orderPopupHtml(order));
-                    this.orderMarkers.set(order.code, marker);
+                        .setLngLat(lngLat)
+                        .setPopup(popup)
+                        .addTo(this.map);
+                    marker.getElement().style.zIndex = '5';
+                    this.orderMarkers.set(order.code, { marker, popup, statusKey, lngLat });
                 } else {
-                    existing.setLatLng(latLng);
-                    existing.setIcon(orderDivIcon(order));
-                    existing.setPopupContent(orderPopupHtml(order));
+                    existing.lngLat = lngLat;
+                    existing.marker.setLngLat(lngLat);
+                    existing.popup.setHTML(orderPopupHtml(order));
+                    if (existing.statusKey !== statusKey) {
+                        const wasOpen = existing.popup.isOpen();
+                        existing.marker.remove();
+                        const marker = new maplibregl.Marker({
+                            element: buildOrderElement(order),
+                            anchor: 'bottom',
+                        })
+                            .setLngLat(lngLat)
+                            .setPopup(existing.popup)
+                            .addTo(this.map);
+                        marker.getElement().style.zIndex = '5';
+                        if (wasOpen) {
+                            marker.togglePopup();
+                        }
+                        existing.marker = marker;
+                        existing.statusKey = statusKey;
+                    }
                 }
             }
 
-            for (const [code, marker] of this.orderMarkers.entries()) {
+            for (const [code, entry] of this.orderMarkers.entries()) {
                 if (!seenOrderCodes.has(code)) {
-                    marker.remove();
+                    entry.marker.remove();
                     this.orderMarkers.delete(code);
                 }
             }
 
-            // Draw dashed route lines connecting each active rider to their assigned order pin
-            const seenRoutes = new Set();
+            this.syncRoutes();
+        },
+
+        syncRoutes() {
+            if (!this.map || !this.styleReady) {
+                return;
+            }
+            this.ensureRoutesLayer();
+            const source = this.map.getSource(ROUTES_SOURCE_ID);
+            if (!source) {
+                return;
+            }
+
+            const features = [];
             for (const rider of this.riders) {
                 const orderCode = rider.current_order?.code;
                 if (!orderCode || rider.lat === null || rider.lng === null) {
                     continue;
                 }
-                const orderMarker = this.orderMarkers.get(orderCode);
-                if (!orderMarker) {
+                const orderEntry = this.orderMarkers.get(orderCode);
+                if (!orderEntry) {
                     continue;
                 }
-                seenRoutes.add(rider.id);
-                const points = [[Number(rider.lat), Number(rider.lng)], orderMarker.getLatLng()];
-                const existingLine = this.routeLines.get(rider.id);
-                if (!existingLine) {
-                    const line = L.polyline(points, {
+                features.push({
+                    type: 'Feature',
+                    properties: {
                         color: rider.is_on_duty && rider.is_fresh ? '#E65100' : '#94A3B8',
-                        weight: 3,
-                        opacity: 0.72,
-                        dashArray: '6, 8',
-                    }).addTo(this.map);
-                    this.routeLines.set(rider.id, line);
-                } else {
-                    existingLine.setLatLngs(points);
-                    existingLine.setStyle({
-                        color: rider.is_on_duty && rider.is_fresh ? '#E65100' : '#94A3B8',
-                    });
-                }
+                    },
+                    geometry: {
+                        type: 'LineString',
+                        coordinates: [
+                            [Number(rider.lng), Number(rider.lat)],
+                            orderEntry.lngLat,
+                        ],
+                    },
+                });
             }
 
-            for (const [riderId, line] of this.routeLines.entries()) {
-                if (!seenRoutes.has(riderId)) {
-                    line.remove();
-                    this.routeLines.delete(riderId);
-                }
-            }
+            source.setData({ type: 'FeatureCollection', features });
         },
 
-        animateMarker(entry, target) {
-            const current = entry.marker.getLatLng();
-            if (Math.abs(current.lat - target[0]) < 1e-6 && Math.abs(current.lng - target[1]) < 1e-6) {
+        animateMarker(entry, targetLngLat) {
+            const current = entry.marker.getLngLat();
+            if (Math.abs(current.lng - targetLngLat[0]) < 1e-6 && Math.abs(current.lat - targetLngLat[1]) < 1e-6) {
                 return;
             }
 
@@ -437,12 +518,12 @@ export default function liveMap({ endpoint, pollIntervalMs = 10000 }) {
             }
 
             if (prefersReducedMotion()) {
-                entry.marker.setLatLng(target);
+                entry.marker.setLngLat(targetLngLat);
                 return;
             }
 
-            const startLat = current.lat;
             const startLng = current.lng;
+            const startLat = current.lat;
             const duration = 900;
             const startTime = performance.now();
 
@@ -450,9 +531,9 @@ export default function liveMap({ endpoint, pollIntervalMs = 10000 }) {
                 const elapsed = now - startTime;
                 const t = Math.min(1, elapsed / duration);
                 const eased = 1 - Math.pow(1 - t, 3);
-                const lat = startLat + (target[0] - startLat) * eased;
-                const lng = startLng + (target[1] - startLng) * eased;
-                entry.marker.setLatLng([lat, lng]);
+                const lng = startLng + (targetLngLat[0] - startLng) * eased;
+                const lat = startLat + (targetLngLat[1] - startLat) * eased;
+                entry.marker.setLngLat([lng, lat]);
 
                 if (t < 1) {
                     entry.animFrame = requestAnimationFrame(step);
@@ -470,13 +551,15 @@ export default function liveMap({ endpoint, pollIntervalMs = 10000 }) {
             if (!entry || !this.map) {
                 return;
             }
-            const latLng = entry.marker.getLatLng();
+            const lngLat = entry.marker.getLngLat();
             if (prefersReducedMotion()) {
-                this.map.setView(latLng, 15);
+                this.map.jumpTo({ center: lngLat, zoom: 16 });
             } else {
-                this.map.flyTo(latLng, 15, { duration: 0.6 });
+                this.map.flyTo({ center: lngLat, zoom: 16, duration: 600 });
             }
-            entry.marker.openPopup();
+            if (!entry.popup.isOpen()) {
+                entry.marker.togglePopup();
+            }
         },
 
         fitAll(animate = true) {
@@ -486,22 +569,35 @@ export default function liveMap({ endpoint, pollIntervalMs = 10000 }) {
 
             const points = [];
             for (const entry of this.riderEntries.values()) {
-                points.push(entry.marker.getLatLng());
+                const ll = entry.marker.getLngLat();
+                points.push([ll.lng, ll.lat]);
             }
-            for (const marker of this.orderMarkers.values()) {
-                points.push(marker.getLatLng());
+            for (const entry of this.orderMarkers.values()) {
+                points.push(entry.lngLat);
             }
 
             if (points.length === 0) {
-                this.map.setView(DHAKA_CENTER, 12);
+                this.map.jumpTo({ center: DHAKA_CENTER, zoom: 12.5 });
                 return;
             }
 
-            const bounds = L.latLngBounds(points);
+            if (points.length === 1) {
+                this.map.flyTo({
+                    center: points[0],
+                    zoom: 15.5,
+                    duration: animate && !prefersReducedMotion() ? 500 : 0,
+                });
+                return;
+            }
+
+            const bounds = new maplibregl.LngLatBounds(points[0], points[0]);
+            for (const pt of points) {
+                bounds.extend(pt);
+            }
             this.map.fitBounds(bounds, {
-                padding: [40, 40],
-                maxZoom: 14,
-                animate: animate && !prefersReducedMotion(),
+                padding: 56,
+                maxZoom: 15.5,
+                duration: animate && !prefersReducedMotion() ? 500 : 0,
             });
         },
     };

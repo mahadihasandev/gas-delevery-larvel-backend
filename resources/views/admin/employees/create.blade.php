@@ -12,7 +12,7 @@
 @section('content')
     <x-page-header
         title="Create Account"
-        subtitle="Create a new Admin, Manager, Delivery Boy, or Customer account and configure its exact permissions."
+        subtitle="Create a new Admin, Manager, Delivery Man, or Customer account and configure its exact permissions."
         :back-url="route('admin.employees.index')"
         back-label="All accounts"
     />

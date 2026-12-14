@@ -52,8 +52,8 @@ test.describe('GasDelivery Backend REST API (Playwright E2E)', () => {
         expect(catImg.status()).toBe(200);
     });
 
-    test('unified email+password login auto-detects delivery boy vs customer', async ({ request }) => {
-        // 1. Employee / Delivery boy login
+    test('unified email+password login auto-detects delivery man vs customer', async ({ request }) => {
+        // 1. Employee / Delivery man login
         const riderRes = await request.post('/api/v1/auth/login', {
             data: {
                 email: 'rahim@gasdelivery.test',

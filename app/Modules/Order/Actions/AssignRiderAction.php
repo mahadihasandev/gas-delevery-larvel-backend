@@ -62,7 +62,7 @@ class AssignRiderAction
         if ($customerUser !== null) {
             $fcm->sendToUser(
                 $customerUser,
-                "ডেলিভারি বয় নির্ধারিত ({$order->code})",
+                "ডেলিভারি ম্যান নির্ধারিত ({$order->code})",
                 "{$rider->name} আপনার গ্যাস সিলিন্ডার অর্ডারের জন্য নির্ধারিত হয়েছেন।",
                 [
                     'type' => 'order_assigned',

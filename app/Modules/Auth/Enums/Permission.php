@@ -8,7 +8,7 @@ namespace App\Modules\Auth\Enums;
  * Security invariants:
  * - `employees.manage` is strictly Admin-only and can NEVER be held by Managers, Riders, or Customers.
  * - Dashboard permissions only apply to Admin and Manager accounts.
- * - Delivery app permissions apply to Delivery Boy (Rider) accounts.
+ * - Delivery app permissions apply to Delivery Man (Rider) accounts.
  */
 enum Permission: string
 {
@@ -37,7 +37,7 @@ enum Permission: string
     case CustomersView = 'customers.view';
     case CustomersEdit = 'customers.edit';
 
-    // Delivery Boy Mobile Actions
+    // Delivery Man Mobile Actions
     case DeliveryAccept = 'delivery.accept';
     case DeliveryComplete = 'delivery.complete';
 
@@ -50,10 +50,10 @@ enum Permission: string
             self::DashboardView => 'View Dashboard Overview',
             self::OrdersView => 'View Orders',
             self::OrdersCreate => 'Create Phone Orders',
-            self::OrdersAssign => 'Assign Delivery Boys',
+            self::OrdersAssign => 'Assign Delivery Men',
             self::OrdersCancel => 'Cancel Orders',
             self::TrackingView => 'View Live GPS Map',
-            self::RidersView => 'View Delivery Boys & Cash',
+            self::RidersView => 'View Delivery Men & Cash',
             self::RidersSettleCash => 'Settle Rider Cash Handovers',
             self::PricesManage => 'Update Daily LPG Prices',
             self::ProductsManage => 'Manage Products',
@@ -76,11 +76,11 @@ enum Permission: string
             self::DashboardView => 'Access the main KPI overview page.',
             self::OrdersView => 'Browse all orders, order items, and status timelines.',
             self::OrdersCreate => 'Create new phone-in / walk-in gas orders.',
-            self::OrdersAssign => 'Assign or reassign a delivery boy to pending orders.',
+            self::OrdersAssign => 'Assign or reassign a delivery man to pending orders.',
             self::OrdersCancel => 'Cancel unfulfilled orders with a reason.',
             self::TrackingView => 'Open the real-time Dhaka rider map and live trails.',
-            self::RidersView => 'View delivery boy duty status, active orders, and cash held.',
-            self::RidersSettleCash => 'Record cash handover settlements from delivery boys.',
+            self::RidersView => 'View delivery man duty status, active orders, and cash held.',
+            self::RidersSettleCash => 'Record cash handover settlements from delivery men.',
             self::PricesManage => 'Change daily cylinder refill and package prices.',
             self::ProductsManage => 'Add, edit, or toggle catalog products.',
             self::BrandsManage => 'Create, edit, toggle, or delete LPG brands.',
@@ -90,8 +90,8 @@ enum Permission: string
             self::PaymentsVerify => 'Approve or reject customer bKash TrxID submissions.',
             self::CustomersView => 'View customer directory and order history.',
             self::CustomersEdit => 'Edit customer addresses, areas, and contact notes.',
-            self::DeliveryAccept => 'Allow delivery boy to accept and start assigned orders in the app.',
-            self::DeliveryComplete => 'Allow delivery boy to confirm delivery and log cash/bKash in the app.',
+            self::DeliveryAccept => 'Allow delivery man to accept and start assigned orders in the app.',
+            self::DeliveryComplete => 'Allow delivery man to confirm delivery and log cash/bKash in the app.',
             self::EmployeesManage => 'Create, edit, delete employee accounts and control permissions (Admin only).',
         };
     }
@@ -103,7 +103,7 @@ enum Permission: string
             self::TrackingView, self::RidersView, self::RidersSettleCash => 'Live Tracking & Riders',
             self::PricesManage, self::ProductsManage, self::BrandsManage, self::CategoriesManage, self::BannersManage => 'Catalog, Pricing & App Content',
             self::PaymentsView, self::PaymentsVerify, self::CustomersView, self::CustomersEdit => 'Payments & Customers',
-            self::DeliveryAccept, self::DeliveryComplete => 'Delivery Boy Mobile App',
+            self::DeliveryAccept, self::DeliveryComplete => 'Delivery Man Mobile App',
             self::EmployeesManage => 'Administration (Admin Only)',
         };
     }
