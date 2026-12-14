@@ -29,6 +29,10 @@ class BannerController extends Controller
         $data = $request->validated();
         $imagePath = $this->resolveImagePath($request, $data['image_url'] ?? null);
 
+        $sortOrder = array_key_exists('sort_order', $data) && $data['sort_order'] !== null && $data['sort_order'] !== ''
+            ? (int) $data['sort_order']
+            : ((int) Banner::query()->max('sort_order')) + 1;
+
         Banner::create([
             'tag' => $data['tag'] ?? null,
             'title' => $data['title'],
@@ -36,7 +40,7 @@ class BannerController extends Controller
             'cta_label' => $data['cta_label'] ?? null,
             'action_type' => $data['action_type'],
             'image_path' => $imagePath,
-            'sort_order' => (int) ($data['sort_order'] ?? 0),
+            'sort_order' => $sortOrder,
             'is_active' => $request->boolean('is_active', true),
         ]);
 

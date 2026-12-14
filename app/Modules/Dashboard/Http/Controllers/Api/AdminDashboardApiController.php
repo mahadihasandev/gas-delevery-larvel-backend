@@ -820,30 +820,40 @@ class AdminDashboardApiController extends Controller
             'sku' => ['nullable', 'string', 'max:40'],
             'size_kg' => ['nullable', 'numeric', 'min:0.1', 'max:500'],
             'description' => ['nullable', 'string', 'max:255'],
+            'image_data' => ['nullable', 'string', 'max:320000'], // <200KB base64 data URI
             'current_price' => ['required', 'numeric', 'gt:0', 'max:1000000'],
             'is_active' => ['sometimes', 'boolean'],
         ]);
 
+        $isAccessory = (string) $validated['type'] === ProductType::Accessory->value;
+        $sizeKg = $isAccessory ? null : (isset($validated['size_kg']) ? (float) $validated['size_kg'] : null);
+        $brandId = $validated['brand_id'] ?? null;
+        $brandName = $brandId ? Brand::query()->whereKey($brandId)->value('name') : null;
         $rawSku = strtoupper(trim((string) ($validated['sku'] ?? '')));
-        $sku = $rawSku !== '' ? $rawSku : $this->generateUniqueSku((string) $validated['name'], (string) $validated['type']);
+        $sku = $rawSku !== ''
+            ? $rawSku
+            : Product::generateUniqueSku((string) $validated['name'], $sizeKg, null, $brandName);
 
-        if (Product::query()->where('sku', $sku)->exists()) {
+        if ($rawSku !== '' && Product::query()->where('sku', $sku)->exists()) {
             return $this->error('This SKU already exists. Please use another SKU.', 422, ['sku' => ['This SKU is already taken.']]);
         }
 
-        $product = DB::transaction(function () use ($validated, $request, $sku): Product {
+        $imagePath = $this->resolveProductImageData($validated['image_data'] ?? null);
+
+        $product = DB::transaction(function () use ($validated, $request, $sku, $sizeKg, $imagePath): Product {
             $product = Product::create([
                 'brand_id' => $validated['brand_id'] ?? null,
                 'type' => $validated['type'],
                 'name' => trim((string) $validated['name']),
                 'sku' => $sku,
-                'size_kg' => $validated['size_kg'] ?? null,
+                'size_kg' => $sizeKg,
                 'description' => isset($validated['description']) && trim((string) $validated['description']) !== ''
                     ? trim((string) $validated['description'])
                     : null,
+                'image_path' => $imagePath,
                 'current_price' => round((float) $validated['current_price'], 2),
                 'price_updated_at' => now(),
-                'sort_order' => 0,
+                'sort_order' => Product::nextSortOrder(),
                 'is_active' => (bool) ($validated['is_active'] ?? true),
             ]);
 
@@ -877,22 +887,43 @@ class AdminDashboardApiController extends Controller
             'sku' => ['nullable', 'string', 'max:40', Rule::unique('products', 'sku')->ignore($product->id)],
             'size_kg' => ['nullable', 'numeric', 'min:0.1', 'max:500'],
             'description' => ['nullable', 'string', 'max:255'],
+            'image_data' => ['nullable', 'string', 'max:320000'], // <200KB base64 data URI
             'current_price' => ['required', 'numeric', 'gt:0', 'max:1000000'],
             'is_active' => ['sometimes', 'boolean'],
         ]);
 
         $newPrice = round((float) $validated['current_price'], 2);
-        $sku = strtoupper(trim((string) ($validated['sku'] ?? '')));
+        $isAccessory = (string) $validated['type'] === ProductType::Accessory->value;
+        $sizeKg = $isAccessory ? null : (isset($validated['size_kg']) ? (float) $validated['size_kg'] : null);
+        $brandId = $validated['brand_id'] ?? null;
+        $trimmedName = trim((string) $validated['name']);
+        $rawSku = strtoupper(trim((string) ($validated['sku'] ?? '')));
+
+        $nameChanged = $trimmedName !== trim((string) $product->name);
+        $weightChanged = (float) ($sizeKg ?? 0) !== (float) ($product->size_kg ?? 0);
+        $brandChanged = (int) ($brandId ?? 0) !== (int) ($product->brand_id ?? 0);
+
+        if ($rawSku !== '') {
+            $sku = $rawSku;
+        } elseif ($nameChanged || $weightChanged || $brandChanged || blank($product->sku)) {
+            $brandName = $brandId ? Brand::query()->whereKey($brandId)->value('name') : null;
+            $sku = Product::generateUniqueSku($trimmedName, $sizeKg, $product->id, $brandName);
+        } else {
+            $sku = $product->sku;
+        }
+
+        $newImagePath = $this->resolveProductImageData($validated['image_data'] ?? null);
 
         $product->update([
-            'brand_id' => $validated['brand_id'] ?? null,
+            'brand_id' => $brandId,
             'type' => $validated['type'],
-            'name' => trim((string) $validated['name']),
-            'sku' => $sku !== '' ? $sku : $product->sku,
-            'size_kg' => $validated['size_kg'] ?? null,
+            'name' => $trimmedName,
+            'sku' => $sku,
+            'size_kg' => $sizeKg,
             'description' => isset($validated['description']) && trim((string) $validated['description']) !== ''
                 ? trim((string) $validated['description'])
                 : null,
+            'image_path' => $newImagePath ?? $product->image_path,
             'is_active' => array_key_exists('is_active', $validated) ? (bool) $validated['is_active'] : $product->is_active,
         ]);
 
@@ -941,15 +972,22 @@ class AdminDashboardApiController extends Controller
         ];
     }
 
-    private function generateUniqueSku(string $name, string $type): string
+    private function resolveProductImageData(?string $imageData): ?string
     {
-        $prefix = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', Str::slug($name)) ?: 'PROD', 0, 14));
-        $suffix = strtoupper(substr($type, 0, 3));
-        $candidate = "{$prefix}-{$suffix}-".strtoupper(Str::random(4));
-        while (Product::query()->where('sku', $candidate)->exists()) {
-            $candidate = "{$prefix}-{$suffix}-".strtoupper(Str::random(5));
+        $data = trim((string) ($imageData ?? ''));
+        if ($data === '') {
+            return null;
         }
 
-        return substr($candidate, 0, 40);
+        if (! preg_match('#^data:image/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=]+)$#', $data, $matches)) {
+            throw BusinessRuleException::because('Invalid product image format. Use JPEG, PNG, or WebP.');
+        }
+
+        $binary = base64_decode($matches[2], true);
+        if ($binary === false || strlen($binary) > (200 * 1024)) {
+            throw BusinessRuleException::because('Product image must be under 200 KB.');
+        }
+
+        return $data;
     }
 }

@@ -27,7 +27,7 @@ class UpdateProductRequest extends BaseFormRequest
             'brand_id' => ['nullable', 'integer', Rule::exists('brands', 'id')],
             'type' => ['required', Rule::enum(ProductType::class)],
             'name' => ['required', 'string', 'max:255'],
-            'sku' => ['required', 'string', 'max:40', Rule::unique('products', 'sku')->ignore($product->id)],
+            'sku' => ['nullable', 'string', 'max:40', Rule::unique('products', 'sku')->ignore($product->id)],
             'size_kg' => ['nullable', 'numeric', 'min:0.1', 'max:500'],
             'description' => ['nullable', 'string', 'max:255'],
             'image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:200'],

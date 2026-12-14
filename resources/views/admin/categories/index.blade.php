@@ -64,7 +64,7 @@
                 />
 
                 <x-input name="image_url" label="Or Image URL / Path" placeholder="images/categories/..." />
-                <x-input name="sort_order" label="Sort Order" type="number" value="0" />
+                <x-input name="sort_order" label="Sort Order (Optional)" type="number" placeholder="Auto" />
 
                 <div class="pt-2">
                     <x-button type="submit" variant="primary" class="w-full">Save Category</x-button>

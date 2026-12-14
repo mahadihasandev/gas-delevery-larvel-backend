@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Str;
 
 #[Fillable([
     'brand_id', 'type', 'name', 'sku', 'size_kg', 'description', 'image_path',
@@ -74,6 +75,71 @@ class Product extends Model
     public function isPriceStale(): bool
     {
         return $this->price_updated_at === null || ! $this->price_updated_at->isToday();
+    }
+
+    /**
+     * Auto-generates a clean, human-readable, guaranteed-unique SKU from product name + weight (kg).
+     * Examples: "Omera Refill" + 12 -> "OMERA-REFILL-12KG", "Gas Regulator" + null -> "GAS-REGULATOR".
+     */
+    public static function generateUniqueSku(
+        string $name,
+        ?float $sizeKg = null,
+        ?int $ignoreId = null,
+        ?string $brandName = null
+    ): string {
+        $trimmedName = trim($name);
+        $trimmedBrand = trim((string) ($brandName ?? ''));
+
+        $source = $trimmedName;
+        if ($trimmedBrand !== '' && ! Str::contains(Str::lower($trimmedName), Str::lower($trimmedBrand))) {
+            $source = "{$trimmedBrand} {$trimmedName}";
+        }
+
+        $baseSlug = strtoupper(Str::slug($source, '-'));
+        if ($baseSlug === '') {
+            $baseSlug = 'PROD';
+        }
+
+        $weightSuffix = '';
+        if ($sizeKg !== null && $sizeKg > 0) {
+            $weightClean = rtrim(rtrim(number_format($sizeKg, 2, '.', ''), '0'), '.');
+            $weightToken = str_replace('.', '-', $weightClean);
+            $alreadyHasWeight = (bool) preg_match(
+                '/(?:^|-)'.preg_quote($weightToken, '/').'-?KG(?:$|-)/',
+                $baseSlug
+            );
+            if (! $alreadyHasWeight) {
+                $weightSuffix = "-{$weightToken}KG";
+            }
+        }
+
+        $maxBaseLen = max(1, 34 - strlen($weightSuffix));
+        $trimmedBase = rtrim(substr($baseSlug, 0, $maxBaseLen), '-');
+        if ($trimmedBase === '') {
+            $trimmedBase = 'PROD';
+        }
+
+        $root = substr($trimmedBase.$weightSuffix, 0, 36);
+        $candidate = $root;
+        $counter = 2;
+
+        while (
+            static::query()
+                ->where('sku', $candidate)
+                ->when($ignoreId !== null, fn (Builder $q) => $q->where('id', '!=', $ignoreId))
+                ->exists()
+        ) {
+            $suffix = "-{$counter}";
+            $candidate = substr($root, 0, 40 - strlen($suffix)).$suffix;
+            $counter++;
+        }
+
+        return $candidate;
+    }
+
+    public static function nextSortOrder(): int
+    {
+        return ((int) static::query()->max('sort_order')) + 1;
     }
 
     protected static function newFactory(): ProductFactory

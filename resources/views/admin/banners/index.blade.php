@@ -38,7 +38,7 @@
                 />
 
                 <x-input name="image_url" label="Or Image URL / Path" placeholder="https://... or images/banners/..." />
-                <x-input name="sort_order" label="Sort Order" type="number" value="0" />
+                <x-input name="sort_order" label="Sort Order (Optional)" type="number" placeholder="Auto" />
 
                 <div class="pt-2">
                     <x-button type="submit" variant="primary" class="w-full">Upload &amp; Publish Banner</x-button>

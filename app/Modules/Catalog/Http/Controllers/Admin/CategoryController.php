@@ -39,6 +39,10 @@ class CategoryController extends Controller
         $parentId = $data['parent_id'] ?? null;
         $imagePath = $this->resolveImagePath($request, $data['image_url'] ?? null);
 
+        $sortOrder = array_key_exists('sort_order', $data) && $data['sort_order'] !== null && $data['sort_order'] !== ''
+            ? (int) $data['sort_order']
+            : ((int) Category::query()->where('parent_id', $parentId)->max('sort_order')) + 1;
+
         Category::create([
             'parent_id' => $parentId,
             'name' => $data['name'],
@@ -51,7 +55,7 @@ class CategoryController extends Controller
             'search_keyword' => isset($data['search_keyword']) && trim($data['search_keyword']) !== ''
                 ? trim($data['search_keyword'])
                 : null,
-            'sort_order' => (int) ($data['sort_order'] ?? 0),
+            'sort_order' => $sortOrder,
             'is_active' => $request->boolean('is_active', true),
         ]);
 

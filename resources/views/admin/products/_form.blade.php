@@ -1,16 +1,32 @@
 @php
     $brandOptions = $brands->mapWithKeys(fn ($b) => [$b->id => $b->name . ($b->is_active ? '' : ' (Inactive)')])->all();
     $typeOptions = collect($types)->mapWithKeys(fn ($t) => [$t->value => $t->label()])->all();
+    $selectedType = old('type', isset($product) ? $product->type->value : 'refill');
 @endphp
 
-<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-    <x-select
-        name="type"
-        label="Product Type"
-        :options="$typeOptions"
-        :selected="isset($product) ? $product->type->value : 'refill'"
-        required
-    />
+<div
+    class="grid grid-cols-1 sm:grid-cols-2 gap-4"
+    x-data="{ productType: @js($selectedType) }"
+>
+    <div>
+        <label for="type" class="block text-xs font-semibold text-[#0F2942] mb-1.5">
+            Product Type <span class="text-rose-500">*</span>
+        </label>
+        <select
+            id="type"
+            name="type"
+            x-model="productType"
+            required
+            class="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-[#0F2942] focus:border-[#E65100] focus:ring-2 focus:ring-[#E65100]/20 outline-none transition"
+        >
+            @foreach ($typeOptions as $val => $lbl)
+                <option value="{{ $val }}" @selected($selectedType === $val)>{{ $lbl }}</option>
+            @endforeach
+        </select>
+        @error('type')
+            <p class="mt-1 text-xs text-rose-600">{{ $message }}</p>
+        @enderror
+    </div>
 
     <x-select
         name="brand_id"
@@ -20,22 +36,21 @@
         :selected="$product->brand_id ?? null"
     />
 
-    <x-input
-        name="name"
-        label="Product Name"
-        :value="$product->name ?? ''"
-        placeholder="e.g. 12 kg Refill"
-        required
-    />
-
-    <x-input
-        name="sku"
-        label="SKU Code"
-        :value="$product->sku ?? ''"
-        placeholder="e.g. BASHUNDHARA-12KG-REFILL"
-        hint="Unique uppercase code (max 40 chars)"
-        required
-    />
+    <div class="sm:col-span-2">
+        <x-input
+            name="name"
+            label="Product Name"
+            :value="$product->name ?? ''"
+            placeholder="e.g. Bashundhara 12 kg Refill"
+            hint="SKU code is automatically generated from Product Name + Weight."
+            required
+        />
+        @if(isset($product) && $product->sku)
+            <p class="mt-1 text-xs text-slate-500">
+                Current Auto SKU: <span class="font-mono font-semibold text-[#0F2942]">{{ $product->sku }}</span>
+            </p>
+        @endif
+    </div>
 
     <x-input
         name="current_price"
@@ -48,22 +63,25 @@
         required
     />
 
-    <x-input
-        name="size_kg"
-        label="Cylinder Size (kg)"
-        type="number"
-        step="0.1"
-        min="0.1"
-        :value="isset($product) && $product->size_kg !== null ? (float) $product->size_kg : ''"
-        placeholder="Leave blank for accessories"
-    />
+    <div x-show="productType !== 'accessory'" x-cloak>
+        <x-input
+            name="size_kg"
+            label="Cylinder Weight (kg)"
+            type="number"
+            step="0.1"
+            min="0.1"
+            :value="isset($product) && $product->size_kg !== null ? (float) $product->size_kg : ''"
+            placeholder="e.g. 12, 35, 45"
+        />
+    </div>
 
     <x-input
         name="sort_order"
-        label="Display Order"
+        label="Display Order (Optional)"
         type="number"
         min="0"
-        :value="$product->sort_order ?? 0"
+        :value="isset($product) ? $product->sort_order : ''"
+        placeholder="Auto"
     />
 
     <div class="flex items-center pt-6">

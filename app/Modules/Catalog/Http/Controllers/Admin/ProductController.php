@@ -81,19 +81,30 @@ class ProductController extends Controller
     {
         $data = $request->validated();
         $imagePath = $this->resolveProductImagePath($request, $data['image_url'] ?? null);
+        $isAccessory = (string) $data['type'] === ProductType::Accessory->value;
+        $sizeKg = $isAccessory ? null : (isset($data['size_kg']) ? (float) $data['size_kg'] : null);
+        $brandName = ! empty($data['brand_id'])
+            ? Brand::query()->whereKey($data['brand_id'])->value('name')
+            : null;
+        $sku = filled($data['sku'] ?? null)
+            ? strtoupper(trim((string) $data['sku']))
+            : Product::generateUniqueSku((string) $data['name'], $sizeKg, null, $brandName);
+        $sortOrder = array_key_exists('sort_order', $data) && $data['sort_order'] !== null && $data['sort_order'] !== ''
+            ? (int) $data['sort_order']
+            : Product::nextSortOrder();
 
-        $product = DB::transaction(function () use ($data, $request, $imagePath): Product {
+        $product = DB::transaction(function () use ($data, $request, $imagePath, $sizeKg, $sku, $sortOrder): Product {
             $product = Product::create([
                 'brand_id' => $data['brand_id'] ?? null,
                 'type' => $data['type'],
                 'name' => $data['name'],
-                'sku' => $data['sku'],
-                'size_kg' => $data['size_kg'] ?? null,
+                'sku' => $sku,
+                'size_kg' => $sizeKg,
                 'description' => $data['description'] ?? null,
                 'image_path' => $imagePath,
                 'current_price' => round((float) $data['current_price'], 2),
                 'price_updated_at' => now(),
-                'sort_order' => $data['sort_order'] ?? 0,
+                'sort_order' => $sortOrder,
                 'is_active' => $request->boolean('is_active', true),
             ]);
 
@@ -112,7 +123,7 @@ class ProductController extends Controller
 
         return redirect()
             ->route('admin.products.index')
-            ->with('success', "Product {$product->name} created.");
+            ->with('success', "Product {$product->name} created (SKU: {$product->sku}).");
     }
 
     public function edit(Product $product): View
@@ -146,15 +157,33 @@ class ProductController extends Controller
             $imagePath = $newImage;
         }
 
+        $isAccessory = (string) $data['type'] === ProductType::Accessory->value;
+        $sizeKg = $isAccessory ? null : (isset($data['size_kg']) ? (float) $data['size_kg'] : null);
+        $brandId = $data['brand_id'] ?? null;
+        $nameChanged = trim((string) $data['name']) !== trim((string) $product->name);
+        $weightChanged = (float) ($sizeKg ?? 0) !== (float) ($product->size_kg ?? 0);
+        $brandChanged = (int) ($brandId ?? 0) !== (int) ($product->brand_id ?? 0);
+
+        if (filled($data['sku'] ?? null)) {
+            $sku = strtoupper(trim((string) $data['sku']));
+        } elseif ($nameChanged || $weightChanged || $brandChanged || blank($product->sku)) {
+            $brandName = $brandId ? Brand::query()->whereKey($brandId)->value('name') : null;
+            $sku = Product::generateUniqueSku((string) $data['name'], $sizeKg, $product->id, $brandName);
+        } else {
+            $sku = $product->sku;
+        }
+
         $product->update([
-            'brand_id' => $data['brand_id'] ?? null,
+            'brand_id' => $brandId,
             'type' => $data['type'],
             'name' => $data['name'],
-            'sku' => $data['sku'],
-            'size_kg' => $data['size_kg'] ?? null,
+            'sku' => $sku,
+            'size_kg' => $sizeKg,
             'description' => $data['description'] ?? null,
             'image_path' => $imagePath,
-            'sort_order' => $data['sort_order'] ?? 0,
+            'sort_order' => array_key_exists('sort_order', $data) && $data['sort_order'] !== null && $data['sort_order'] !== ''
+                ? (int) $data['sort_order']
+                : $product->sort_order,
             'is_active' => $request->boolean('is_active'),
         ]);
 

@@ -246,6 +246,10 @@ class AdminCatalogAndOrderApiController extends Controller
         $imagePath = $this->resolveDataOrUrlImage($validated['image_data'] ?? null, $validated['image_url'] ?? null, 200);
         $parentId = $validated['parent_id'] ?? null;
 
+        $sortOrder = array_key_exists('sort_order', $validated) && $validated['sort_order'] !== null
+            ? (int) $validated['sort_order']
+            : ((int) Category::query()->where('parent_id', $parentId)->max('sort_order')) + 1;
+
         $category = Category::create([
             'parent_id' => $parentId,
             'name' => trim((string) $validated['name']),
@@ -260,7 +264,7 @@ class AdminCatalogAndOrderApiController extends Controller
             'search_keyword' => isset($validated['search_keyword']) && trim((string) $validated['search_keyword']) !== ''
                 ? trim((string) $validated['search_keyword'])
                 : null,
-            'sort_order' => (int) ($validated['sort_order'] ?? 0),
+            'sort_order' => $sortOrder,
             'is_active' => (bool) ($validated['is_active'] ?? true),
         ]);
 
@@ -356,6 +360,10 @@ class AdminCatalogAndOrderApiController extends Controller
             return $this->error('Please pick a banner image or provide an image URL.', 422, ['image_url' => ['Banner image is required.']]);
         }
 
+        $sortOrder = array_key_exists('sort_order', $validated) && $validated['sort_order'] !== null
+            ? (int) $validated['sort_order']
+            : ((int) Banner::query()->max('sort_order')) + 1;
+
         $banner = Banner::create([
             'title' => trim((string) $validated['title']),
             'tag' => isset($validated['tag']) && trim((string) $validated['tag']) !== '' ? trim((string) $validated['tag']) : null,
@@ -363,7 +371,7 @@ class AdminCatalogAndOrderApiController extends Controller
             'cta_label' => isset($validated['cta_label']) && trim((string) $validated['cta_label']) !== '' ? trim((string) $validated['cta_label']) : null,
             'action_type' => (string) $validated['action_type'],
             'image_path' => $imagePath,
-            'sort_order' => (int) ($validated['sort_order'] ?? 0),
+            'sort_order' => $sortOrder,
             'is_active' => (bool) ($validated['is_active'] ?? true),
         ]);
 

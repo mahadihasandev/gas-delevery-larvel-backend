@@ -28,10 +28,11 @@ class BrandController extends Controller
     public function store(StoreBrandRequest $request): RedirectResponse
     {
         $data = $request->validated();
+        $name = trim((string) $data['name']);
 
         $brand = Brand::create([
-            'name' => $data['name'],
-            'slug' => $data['slug'],
+            'name' => $name,
+            'slug' => Brand::generateUniqueSlug($name),
             'is_active' => $request->boolean('is_active', true),
         ]);
 
@@ -43,10 +44,11 @@ class BrandController extends Controller
     public function update(UpdateBrandRequest $request, Brand $brand): RedirectResponse
     {
         $data = $request->validated();
+        $name = trim((string) $data['name']);
 
         $brand->update([
-            'name' => $data['name'],
-            'slug' => $data['slug'],
+            'name' => $name,
+            'slug' => Brand::generateUniqueSlug($name, $brand->id),
             'is_active' => $request->boolean('is_active', $brand->is_active),
         ]);
 

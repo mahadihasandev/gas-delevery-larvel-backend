@@ -423,4 +423,84 @@ class AdminMobileApiTest extends TestCase
             ->postJson('/api/v1/admin/auth/logout')
             ->assertOk();
     }
+
+    public function test_product_sku_auto_generates_from_name_and_weight_and_fixes_catalog_edge_cases(): void
+    {
+        $admin = $this->createStaff(UserRole::Admin);
+        $brand = Brand::create(['name' => 'Omera', 'slug' => 'omera', 'is_active' => true]);
+
+        // 1. Mobile API: auto-generates clean SKU from brand + name + weight without manual SKU input
+        $first = $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/admin/products', [
+                'brand_id' => $brand->id,
+                'type' => 'refill',
+                'name' => 'Refill Cylinder',
+                'size_kg' => 12,
+                'current_price' => 1450,
+            ])
+            ->assertCreated()
+            ->assertJsonPath('data.sku', 'OMERA-REFILL-CYLINDER-12KG');
+
+        // Duplicate name + weight auto-deduplicates cleanly instead of failing
+        $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/admin/products', [
+                'brand_id' => $brand->id,
+                'type' => 'refill',
+                'name' => 'Refill Cylinder',
+                'size_kg' => 12,
+                'current_price' => 1460,
+            ])
+            ->assertCreated()
+            ->assertJsonPath('data.sku', 'OMERA-REFILL-CYLINDER-12KG-2');
+
+        // Updating weight regenerates SKU cleanly
+        $firstId = $first->json('data.id');
+        $this->actingAs($admin, 'sanctum')
+            ->putJson("/api/v1/admin/products/{$firstId}", [
+                'brand_id' => $brand->id,
+                'type' => 'refill',
+                'name' => 'Refill Cylinder',
+                'size_kg' => 35,
+                'current_price' => 3950,
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.sku', 'OMERA-REFILL-CYLINDER-35KG');
+
+        // Accessories automatically drop stray size_kg
+        $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/admin/products', [
+                'type' => 'accessory',
+                'name' => 'High Pressure Regulator',
+                'size_kg' => 12,
+                'current_price' => 450,
+            ])
+            ->assertCreated()
+            ->assertJsonPath('data.size_kg', null)
+            ->assertJsonPath('data.sku', 'HIGH-PRESSURE-REGULATOR');
+
+        // 2. Web Dashboard: create product WITHOUT sku input succeeds and auto-generates SKU
+        $this->actingAs($admin)
+            ->post('/admin/products', [
+                'brand_id' => $brand->id,
+                'type' => 'package',
+                'name' => 'New Package',
+                'size_kg' => 12,
+                'current_price' => 2800,
+                'is_active' => 1,
+            ])
+            ->assertRedirect(route('admin.products.index'));
+
+        $webProduct = Product::query()->where('name', 'New Package')->firstOrFail();
+        $this->assertSame('OMERA-NEW-PACKAGE-12KG', $webProduct->sku);
+
+        // 3. Web Dashboard: Bangla brand name generates unique slug without validation error
+        $this->actingAs($admin)
+            ->post('/admin/brands', [
+                'name' => 'বসুন্ধরা গ্যাস',
+                'is_active' => 1,
+            ])
+            ->assertSessionHasNoErrors();
+
+        $this->assertTrue(Brand::query()->where('name', 'বসুন্ধরা গ্যাস')->exists());
+    }
 }
