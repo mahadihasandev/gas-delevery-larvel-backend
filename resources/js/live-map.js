@@ -3,8 +3,8 @@ import * as maplibregl from 'maplibre-gl';
 // MapLibre uses [lng, lat] coordinates
 const DHAKA_CENTER = [90.4000, 23.7808];
 
-// OpenFreeMap Liberty: 100% free, zero-API-key GPU vector tiles (razor-sharp on any DPI / 4K screen)
-const VECTOR_STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
+// OpenFreeMap Bright: 100% free, zero-API-key GPU vector tiles (razor-sharp on any DPI / 4K screen)
+const VECTOR_STYLE_URL = 'https://tiles.openfreemap.org/styles/bright';
 
 const SATELLITE_STYLE = {
     version: 8,
