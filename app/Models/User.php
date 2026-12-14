@@ -111,6 +111,24 @@ class User extends Authenticatable implements MustVerifyEmail
             : 'ইমেইল ও পাসওয়ার্ড (Email)';
     }
 
+    /** Public cache-busted HTTP URL for uploaded data-URI avatars or external Google avatars. */
+    public function avatarUrl(): ?string
+    {
+        $raw = $this->google_avatar_url;
+        if (! is_string($raw) || trim($raw) === '') {
+            return null;
+        }
+
+        if (str_starts_with($raw, 'data:')) {
+            return route('media.user.avatar', [
+                'user' => $this->id,
+                'v' => $this->updated_at?->timestamp ?? 1,
+            ]);
+        }
+
+        return $raw;
+    }
+
     public function canAccessDashboard(): bool
     {
         return $this->role->canAccessDashboard();

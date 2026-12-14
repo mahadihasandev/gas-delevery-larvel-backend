@@ -23,7 +23,7 @@ class CustomerProfileResource extends JsonResource
             'email_verified' => $this->hasVerifiedEmail(),
             'auth_provider' => $this->isGoogleAuthenticated() ? 'google' : 'email',
             'google_connected' => $this->isGoogleAuthenticated(),
-            'google_avatar_url' => $this->google_avatar_url,
+            'google_avatar_url' => $this->resource->avatarUrl(),
             'push_enabled' => $this->hasPushToken(),
             'address' => $customer?->address,
             'area' => $customer?->area,

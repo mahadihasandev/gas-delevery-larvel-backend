@@ -1,6 +1,7 @@
 <?php
 
 use App\Modules\Auth\Http\Controllers\CustomerAuthController;
+use App\Modules\Auth\Http\Controllers\ProfileAvatarController;
 use App\Modules\Auth\Http\Controllers\RiderAuthController;
 use App\Modules\Auth\Http\Controllers\UnifiedAuthController;
 use App\Modules\Catalog\Http\Controllers\ProductController;
@@ -205,6 +206,7 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
     // ---- Shared (any signed-in user) -------------------------------------------
     Route::middleware('auth:sanctum')->group(function (): void {
         Route::get('/products', [ProductController::class, 'index'])->name('products.index');
+        Route::post('/profile/avatar', [ProfileAvatarController::class, 'store'])->name('profile.avatar.store');
         Route::post('/fcm-token', [DeviceTokenController::class, 'store'])->name('fcm.store');
         Route::delete('/fcm-token', [DeviceTokenController::class, 'destroy'])->name('fcm.destroy');
     });

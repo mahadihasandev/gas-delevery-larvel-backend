@@ -19,6 +19,7 @@ class AdminProfileResource extends JsonResource
             'name' => $this->name,
             'email' => $this->email,
             'phone' => $this->phone,
+            'avatar_url' => $this->resource->avatarUrl(),
             'role' => $this->role->value,
             'role_label' => $this->role->label(),
             'permissions' => $this->effectivePermissions(),

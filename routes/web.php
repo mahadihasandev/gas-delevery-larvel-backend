@@ -23,6 +23,7 @@ Route::get('/', [DashboardController::class, 'root'])->name('root');
 Route::get('/media/banners/{banner}', [MediaController::class, 'banner'])->name('media.banner');
 Route::get('/media/products/{product}', [MediaController::class, 'product'])->name('media.product');
 Route::get('/media/categories/{category}', [MediaController::class, 'category'])->name('media.category');
+Route::get('/media/users/{user}/avatar', [MediaController::class, 'userAvatar'])->name('media.user.avatar');
 
 // Signed email verification link clicked from customer's email inbox
 Route::get('/email/verify/{id}/{hash}', [EmailVerificationController::class, 'verify'])

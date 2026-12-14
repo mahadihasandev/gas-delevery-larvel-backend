@@ -3,6 +3,7 @@
 namespace App\Modules\Catalog\Http\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Models\User;
 use App\Modules\Catalog\Models\Banner;
 use App\Modules\Catalog\Models\Category;
 use App\Modules\Catalog\Models\Product;
@@ -27,6 +28,11 @@ class MediaController extends Controller
     public function category(Category $category): Response
     {
         return $this->serveDataUri($category->image_path);
+    }
+
+    public function userAvatar(User $user): Response
+    {
+        return $this->serveDataUri($user->google_avatar_url);
     }
 
     private function serveDataUri(?string $path): Response

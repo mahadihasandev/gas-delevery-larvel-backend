@@ -14,6 +14,7 @@ class RiderProfileResource extends JsonResource
             'id' => $this->id,
             'name' => $this->name,
             'phone' => $this->phone,
+            'avatar_url' => $this->resource->avatarUrl(),
             'is_on_duty' => $this->is_on_duty,
             'duty_started_at' => $this->duty_started_at?->toIso8601String(),
             'cash_in_hand' => $this->resource->cashInHand(),
