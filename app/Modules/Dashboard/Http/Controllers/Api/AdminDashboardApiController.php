@@ -449,13 +449,14 @@ class AdminDashboardApiController extends Controller
 
         $orders = $query->limit(60)->get();
 
+        $staleMinutes = (int) config('gasdelivery.tracking.stale_after_minutes', 5);
         $activeRiders = User::query()
             ->riders()
             ->active()
             ->withCount('activeOrders')
             ->orderByDesc('is_on_duty')
             ->orderBy('name')
-            ->get(['id', 'name', 'phone', 'is_on_duty']);
+            ->get(['id', 'name', 'phone', 'is_on_duty', 'last_lat', 'last_lng', 'last_location_at']);
 
         return $this->success([
             'orders' => OrderResource::collection($orders)->resolve(),
@@ -465,6 +466,11 @@ class AdminDashboardApiController extends Controller
                 'phone' => $rider->phone,
                 'is_on_duty' => (bool) $rider->is_on_duty,
                 'active_orders_count' => (int) ($rider->active_orders_count ?? 0),
+                'lat' => $rider->last_lat !== null ? (float) $rider->last_lat : null,
+                'lng' => $rider->last_lng !== null ? (float) $rider->last_lng : null,
+                'is_fresh' => $rider->last_location_at !== null
+                    && $rider->last_location_at->greaterThanOrEqualTo(now()->subMinutes($staleMinutes)),
+                'last_seen_human' => $rider->last_location_at?->diffForHumans() ?? 'No GPS ping yet',
             ])->values()->all(),
         ]);
     }
