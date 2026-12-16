@@ -281,13 +281,6 @@ class AdminMobileApiTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.is_active', false);
 
-        // 7b. Web Prices page must render EXACTLY ONE input per product (never duplicate mobile/desktop inputs)
-        $pricesHtml = $this->actingAs($admin)
-            ->get('/admin/prices')
-            ->assertOk()
-            ->getContent();
-        $this->assertSame(1, substr_count($pricesHtml, 'name="prices['.$product->id.']"'));
-
         // 8. Live tracking & customers directory
         $this->actingAs($admin, 'sanctum')
             ->getJson('/api/v1/admin/tracking')
@@ -478,28 +471,13 @@ class AdminMobileApiTest extends TestCase
             ->assertJsonPath('data.size_kg', null)
             ->assertJsonPath('data.sku', 'HIGH-PRESSURE-REGULATOR');
 
-        // 2. Web Dashboard: create product WITHOUT sku input succeeds and auto-generates SKU
-        $this->actingAs($admin)
-            ->post('/admin/products', [
-                'brand_id' => $brand->id,
-                'type' => 'package',
-                'name' => 'New Package',
-                'size_kg' => 12,
-                'current_price' => 2800,
-                'is_active' => 1,
-            ])
-            ->assertRedirect(route('admin.products.index'));
-
-        $webProduct = Product::query()->where('name', 'New Package')->firstOrFail();
-        $this->assertSame('OMERA-NEW-PACKAGE-12KG', $webProduct->sku);
-
-        // 3. Web Dashboard: Bangla brand name generates unique slug without validation error
-        $this->actingAs($admin)
-            ->post('/admin/brands', [
+        // 2. Mobile API: Bangla brand name generates unique slug without validation error
+        $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/admin/brands', [
                 'name' => 'বসুন্ধরা গ্যাস',
-                'is_active' => 1,
+                'is_active' => true,
             ])
-            ->assertSessionHasNoErrors();
+            ->assertCreated();
 
         $this->assertTrue(Brand::query()->where('name', 'বসুন্ধরা গ্যাস')->exists());
     }

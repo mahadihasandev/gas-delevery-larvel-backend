@@ -150,43 +150,18 @@ class NotificationAndGoogleAuthTest extends TestCase
         ])->save();
 
         $customer = Customer::where('user_id', $googleUser->id)->firstOrFail();
-        $order = Order::factory()->create(['customer_id' => $customer->id]);
 
         $admin = User::factory()->admin()->create();
-        $this->actingAs($admin);
 
-        // Customers index shows Google Auth badge & email
-        $this->get(route('admin.customers.index'))
+        // Mobile Admin Customers API exposes Google Auth metadata, avatar & push token status
+        $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/admin/customers?search=tanvir.google@example.com')
             ->assertOk()
-            ->assertSee('Google Auth')
-            ->assertSee('tanvir.google@example.com')
-            ->assertSee('Push Active');
-
-        // Customer detail shows full Google ID, avatar & push status
-        $this->get(route('admin.customers.show', $customer))
-            ->assertOk()
-            ->assertSee('Google Auth')
-            ->assertSee('google-uid-778899001122')
-            ->assertSee('https://lh3.googleusercontent.com/a/tanvir-avatar', false)
-            ->assertSee('Push Active');
-
-        // Employees/accounts index shows Google Auth column
-        $this->get(route('admin.employees.index', ['role' => 'customer']))
-            ->assertOk()
-            ->assertSee('Google Auth')
-            ->assertSee('Push Active');
-
-        // Employee/account edit shows Google Auth & Push card with full Google ID
-        $this->get(route('admin.employees.edit', $googleUser))
-            ->assertOk()
-            ->assertSee('google-uid-778899001122')
-            ->assertSee('Google Auth');
-
-        // Order detail shows customer Google Auth info
-        $this->get(route('admin.orders.show', $order))
-            ->assertOk()
-            ->assertSee('Google Auth')
-            ->assertSee('tanvir.google@example.com');
+            ->assertJsonPath('data.0.id', $customer->id)
+            ->assertJsonPath('data.0.email', 'tanvir.google@example.com')
+            ->assertJsonPath('data.0.google_connected', true)
+            ->assertJsonPath('data.0.has_push_token', true)
+            ->assertJsonPath('data.0.avatar_url', 'https://lh3.googleusercontent.com/a/tanvir-avatar');
     }
 
     public function test_updating_gas_refill_price_sends_fcm_push_to_active_customers_only(): void

@@ -33,22 +33,11 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->throttleApi('api');
 
-        // Unauthenticated dashboard visitors go to the admin login page
-        $middleware->redirectGuestsTo(fn (Request $request) => $request->expectsJson() ? null : route('admin.login'));
-        $middleware->redirectUsersTo(function (Request $request): string {
-            $user = $request->user();
-
-            return $user !== null && $user->canAccessDashboard()
-                ? route($user->firstPermittedDashboardRoute())
-                : route('admin.dashboard');
-        });
+        // Headless API backend: never redirect guests to a web login page
+        $middleware->redirectGuestsTo(fn (Request $request) => null);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->render(function (Throwable $e, Request $request) {
-            if ($e instanceof BusinessRuleException && ! $request->is('api/*') && ! $request->expectsJson()) {
-                return back()->withInput()->with('error', $e->getMessage());
-            }
-
             return ApiExceptionRenderer::render($e, $request);
         });
     })->create();

@@ -2,7 +2,6 @@
     "version": 2,
     "framework": null,
     "regions": ["sin1"],
-    "buildCommand": "npm run build",
     "outputDirectory": "public",
     "functions": {
         "api/index.php": {
@@ -10,10 +9,6 @@
         }
     },
     "routes": [
-        {
-            "src": "/build/(.*)",
-            "dest": "/build/$1"
-        },
         {
             "src": "/images/(.*)",
             "dest": "/images/$1"

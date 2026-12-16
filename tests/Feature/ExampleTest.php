@@ -6,10 +6,12 @@ use Tests\TestCase;
 
 class ExampleTest extends TestCase
 {
-    public function test_the_application_redirects_to_admin_dashboard(): void
+    public function test_the_application_root_returns_api_status_json(): void
     {
         $response = $this->get('/');
 
-        $response->assertRedirect(route('admin.dashboard'));
+        $response->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('status', 'ok');
     }
 }

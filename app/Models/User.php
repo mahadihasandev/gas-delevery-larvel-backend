@@ -196,35 +196,6 @@ class User extends Authenticatable implements MustVerifyEmail
         return false;
     }
 
-    /**
-     * First dashboard route the signed-in Admin/Manager is permitted to open.
-     */
-    public function firstPermittedDashboardRoute(): string
-    {
-        $candidates = [
-            [Permission::DashboardView, 'admin.dashboard'],
-            [Permission::OrdersView, 'admin.orders.index'],
-            [Permission::TrackingView, 'admin.tracking.index'],
-            [Permission::RidersView, 'admin.riders.index'],
-            [Permission::PricesManage, 'admin.prices.index'],
-            [Permission::ProductsManage, 'admin.products.index'],
-            [Permission::BrandsManage, 'admin.brands.index'],
-            [Permission::CategoriesManage, 'admin.categories.index'],
-            [Permission::BannersManage, 'admin.banners.index'],
-            [Permission::PaymentsView, 'admin.payments.index'],
-            [Permission::CustomersView, 'admin.customers.index'],
-            [Permission::EmployeesManage, 'admin.employees.index'],
-        ];
-
-        foreach ($candidates as [$permission, $routeName]) {
-            if ($this->hasPermission($permission)) {
-                return $routeName;
-            }
-        }
-
-        return 'admin.dashboard';
-    }
-
     public function scopeManagers(Builder $query): Builder
     {
         return $query->where('role', UserRole::Manager->value);
