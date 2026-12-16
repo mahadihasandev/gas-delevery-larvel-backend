@@ -5,7 +5,6 @@ namespace App\Core\Exceptions;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
-use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\Response;
@@ -15,47 +14,85 @@ use Symfony\Component\HttpKernel\Exception\TooManyRequestsHttpException;
 use Throwable;
 
 /**
- * Single centralized exception-to-JSON renderer for /api/* requests.
- * Ensures consistent Android-compatible error envelopes and prevents leaking
- * internal traces, file paths, or SQL details in production.
+ * Single centralized exception renderer & error-console recorder.
+ * - For `/api/*` and JSON requests: persists sanitized error details to `api_error_logs`
+ *   and returns Android-compatible JSON envelopes without leaking internal traces.
+ * - For browser requests: persists the error and renders a Chrome-dark-mode Blade error page.
  */
 final class ApiExceptionRenderer
 {
-    public static function render(Throwable $exception, Request $request): ?JsonResponse
+    public static function render(Throwable $exception, Request $request): ?Response
     {
-        if (! $request->is('api/*') && ! $request->expectsJson()) {
-            return null;
-        }
+        $isApiOrJson = $request->is('api/*') || $request->expectsJson();
 
-        if ($exception instanceof ValidationException) {
+        [$status, $publicMessage, $validationErrors] = self::classify($exception);
+
+        ApiErrorRecorder::record($exception, $request, $status);
+
+        if ($isApiOrJson) {
+            if ($validationErrors !== null) {
+                return response()->json([
+                    'success' => false,
+                    'message' => $publicMessage,
+                    'errors' => $validationErrors,
+                ], $status);
+            }
+
             return response()->json([
                 'success' => false,
-                'message' => $exception->getMessage() ?: 'The given data was invalid.',
-                'errors' => $exception->errors(),
-            ], Response::HTTP_UNPROCESSABLE_ENTITY);
+                'message' => $publicMessage,
+            ], $status);
+        }
+
+        // Browser error page in Chrome Dark Mode
+        $title = Response::$statusTexts[$status] ?? 'Application Error';
+        $relativeFile = str_replace(str_replace('\\', '/', base_path()).'/', '', str_replace('\\', '/', $exception->getFile()));
+        $location = $exception->getFile() !== ''
+            ? $relativeFile.($exception->getLine() > 0 ? ':'.$exception->getLine() : '')
+            : null;
+
+        return response()->view('errors.http-error', [
+            'statusCode' => $status,
+            'title' => $title,
+            'method' => strtoupper($request->method()),
+            'path' => '/'.ltrim($request->path(), '/'),
+            'exceptionClass' => $exception::class,
+            'message' => $exception->getMessage() ?: $publicMessage,
+            'location' => $location,
+        ], $status);
+    }
+
+    /**
+     * @return array{0: int, 1: string, 2: array<string, mixed>|null}
+     */
+    private static function classify(Throwable $exception): array
+    {
+        if ($exception instanceof ValidationException) {
+            return [
+                Response::HTTP_UNPROCESSABLE_ENTITY,
+                $exception->getMessage() ?: 'The given data was invalid.',
+                $exception->errors(),
+            ];
         }
 
         if ($exception instanceof BusinessRuleException) {
-            return self::errorResponse($exception->getMessage(), Response::HTTP_UNPROCESSABLE_ENTITY);
+            return [Response::HTTP_UNPROCESSABLE_ENTITY, $exception->getMessage(), null];
         }
 
         if ($exception instanceof AuthenticationException) {
-            return self::errorResponse('Unauthenticated.', Response::HTTP_UNAUTHORIZED);
+            return [Response::HTTP_UNAUTHORIZED, 'Unauthenticated.', null];
         }
 
         if ($exception instanceof AuthorizationException) {
-            return self::errorResponse($exception->getMessage() ?: 'Forbidden.', Response::HTTP_FORBIDDEN);
+            return [Response::HTTP_FORBIDDEN, $exception->getMessage() ?: 'Forbidden.', null];
         }
 
         if ($exception instanceof ModelNotFoundException || $exception instanceof NotFoundHttpException) {
-            return self::errorResponse('Resource not found.', Response::HTTP_NOT_FOUND);
+            return [Response::HTTP_NOT_FOUND, 'Resource not found.', null];
         }
 
         if ($exception instanceof TooManyRequestsHttpException) {
-            return self::errorResponse(
-                'Too many requests. Please slow down.',
-                Response::HTTP_TOO_MANY_REQUESTS
-            );
+            return [Response::HTTP_TOO_MANY_REQUESTS, 'Too many requests. Please slow down.', null];
         }
 
         if ($exception instanceof HttpExceptionInterface) {
@@ -64,21 +101,13 @@ final class ApiExceptionRenderer
                 ? 'Server error. Please try again later.'
                 : ($exception->getMessage() ?: Response::$statusTexts[$status] ?? 'Request error.');
 
-            return self::errorResponse($message, $status);
+            return [$status, $message, null];
         }
 
         $message = config('app.debug')
             ? ($exception->getMessage() ?: 'Internal server error.')
             : 'Internal server error.';
 
-        return self::errorResponse($message, Response::HTTP_INTERNAL_SERVER_ERROR);
-    }
-
-    private static function errorResponse(string $message, int $status): JsonResponse
-    {
-        return response()->json([
-            'success' => false,
-            'message' => $message,
-        ], $status);
+        return [Response::HTTP_INTERNAL_SERVER_ERROR, $message, null];
     }
 }
