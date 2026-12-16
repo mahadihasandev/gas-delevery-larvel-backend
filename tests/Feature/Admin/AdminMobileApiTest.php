@@ -503,4 +503,107 @@ class AdminMobileApiTest extends TestCase
 
         $this->assertTrue(Brand::query()->where('name', 'বসুন্ধরা গ্যাস')->exists());
     }
+
+    public function test_sales_accounts_endpoint_aggregates_today_this_month_and_all_time_excluding_cancelled(): void
+    {
+        $admin = $this->createStaff(UserRole::Admin);
+        $customer = Customer::create([
+            'name' => 'Salim Ahmed',
+            'phone' => '01755551111',
+            'address' => 'Ashulia',
+            'area' => 'Ashulia',
+        ]);
+        $brand = Brand::create(['name' => 'Omera', 'slug' => 'omera', 'is_active' => true]);
+        $refill = Product::create([
+            'brand_id' => $brand->id,
+            'name' => '12 kg Refill',
+            'sku' => 'OMERA-12KG',
+            'type' => ProductType::Refill,
+            'size_kg' => 12,
+            'current_price' => 1450,
+            'is_active' => true,
+        ]);
+
+        // 1. Today delivered order (2 cylinders)
+        $todayOrder = Order::create([
+            'code' => 'GD-SA-001',
+            'customer_id' => $customer->id,
+            'status' => OrderStatus::Delivered,
+            'payment_status' => OrderPaymentStatus::Paid,
+            'delivery_address' => 'Ashulia',
+            'subtotal' => 2900,
+            'delivery_fee' => 50,
+            'discount' => 0,
+            'total' => 2950,
+            'amount_paid' => 2950,
+            'delivered_at' => now(),
+        ]);
+        $todayOrder->items()->create([
+            'product_id' => $refill->id,
+            'product_name' => 'Omera 12 kg Refill',
+            'product_type' => ProductType::Refill,
+            'unit_price' => 1450,
+            'quantity' => 2,
+            'line_total' => 2900,
+        ]);
+
+        // 2. Cancelled order today (must NOT be counted)
+        $cancelledOrder = Order::create([
+            'code' => 'GD-SA-002',
+            'customer_id' => $customer->id,
+            'status' => OrderStatus::Cancelled,
+            'payment_status' => OrderPaymentStatus::Unpaid,
+            'delivery_address' => 'Ashulia',
+            'subtotal' => 1450,
+            'delivery_fee' => 0,
+            'discount' => 0,
+            'total' => 1450,
+            'amount_paid' => 0,
+        ]);
+        $cancelledOrder->items()->create([
+            'product_id' => $refill->id,
+            'product_name' => 'Omera 12 kg Refill',
+            'product_type' => ProductType::Refill,
+            'unit_price' => 1450,
+            'quantity' => 1,
+            'line_total' => 1450,
+        ]);
+
+        // 3. Older order from 2 months ago (only in all_time)
+        $oldOrder = Order::create([
+            'code' => 'GD-SA-003',
+            'customer_id' => $customer->id,
+            'status' => OrderStatus::Delivered,
+            'payment_status' => OrderPaymentStatus::Paid,
+            'delivery_address' => 'Ashulia',
+            'subtotal' => 1400,
+            'delivery_fee' => 0,
+            'discount' => 0,
+            'total' => 1400,
+            'amount_paid' => 1400,
+            'delivered_at' => now()->subMonths(2),
+        ]);
+        $oldOrder->forceFill(['created_at' => now()->subMonths(2)])->saveQuietly();
+        $oldOrder->items()->create([
+            'product_id' => $refill->id,
+            'product_name' => 'Omera 12 kg Refill',
+            'product_type' => ProductType::Refill,
+            'unit_price' => 1400,
+            'quantity' => 1,
+            'line_total' => 1400,
+        ]);
+
+        $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/admin/sales-accounts')
+            ->assertOk()
+            ->assertJsonPath('data.today.orders_count', 1)
+            ->assertJsonPath('data.today.total_qty', 2)
+            ->assertJsonPath('data.today.net_revenue', 2950)
+            ->assertJsonPath('data.today.items.0.qty_sold', 2)
+            ->assertJsonPath('data.today.items.0.total_sales', 2900)
+            ->assertJsonPath('data.this_month.orders_count', 1)
+            ->assertJsonPath('data.all_time.orders_count', 2)
+            ->assertJsonPath('data.all_time.total_qty', 3)
+            ->assertJsonPath('data.all_time.net_revenue', 4350);
+    }
 }

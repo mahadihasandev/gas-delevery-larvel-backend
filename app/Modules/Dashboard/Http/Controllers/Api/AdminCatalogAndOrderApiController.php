@@ -6,15 +6,21 @@ use App\Core\Exceptions\BusinessRuleException;
 use App\Core\Http\Concerns\ApiResponses;
 use App\Core\Support\CacheKeys;
 use App\Http\Controllers\Controller;
+use App\Modules\Catalog\Enums\ProductType;
 use App\Modules\Catalog\Models\Banner;
 use App\Modules\Catalog\Models\Brand;
 use App\Modules\Catalog\Models\Category;
 use App\Modules\Customer\Models\Customer;
 use App\Modules\Order\Actions\CreateOrderAction;
+use App\Modules\Order\Enums\OrderStatus;
 use App\Modules\Order\Http\Resources\OrderResource;
+use App\Modules\Order\Models\Order;
+use App\Modules\Order\Models\OrderItem;
+use Carbon\CarbonInterface;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
@@ -25,6 +31,97 @@ use Illuminate\Validation\Rule;
 class AdminCatalogAndOrderApiController extends Controller
 {
     use ApiResponses;
+
+    // ---- Sales Accounts Ledger (Today / This Month / All Time) -------------
+
+    public function salesAccounts(): JsonResponse
+    {
+        $now = now();
+
+        return $this->success([
+            'generated_at' => $now->toIso8601String(),
+            'today_label' => $now->format('d M Y'),
+            'month_label' => $now->format('F Y'),
+            'today' => $this->buildSalesPeriod($now->copy()->startOfDay()),
+            'this_month' => $this->buildSalesPeriod($now->copy()->startOfMonth()),
+            'all_time' => $this->buildSalesPeriod(null),
+        ]);
+    }
+
+    private function buildSalesPeriod(?CarbonInterface $from): array
+    {
+        $orderQuery = Order::query()
+            ->where('status', '!=', OrderStatus::Cancelled->value);
+
+        if ($from !== null) {
+            $orderQuery->where('created_at', '>=', $from);
+        }
+
+        $orderStats = (clone $orderQuery)
+            ->selectRaw(
+                "COUNT(*) as orders_count, ".
+                "SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) as delivered_count, ".
+                "COALESCE(SUM(subtotal), 0) as items_subtotal, ".
+                "COALESCE(SUM(delivery_fee), 0) as delivery_fees, ".
+                "COALESCE(SUM(discount), 0) as discounts, ".
+                "COALESCE(SUM(total), 0) as net_revenue",
+                [OrderStatus::Delivered->value]
+            )
+            ->first();
+
+        $itemQuery = OrderItem::query()
+            ->join('orders', 'orders.id', '=', 'order_items.order_id')
+            ->where('orders.status', '!=', OrderStatus::Cancelled->value);
+
+        if ($from !== null) {
+            $itemQuery->where('orders.created_at', '>=', $from);
+        }
+
+        $rows = $itemQuery
+            ->selectRaw(
+                'order_items.product_id, order_items.product_name, order_items.product_type, '.
+                'SUM(order_items.quantity) as qty_sold, '.
+                'COALESCE(SUM(order_items.line_total), 0) as total_sales, '.
+                'COUNT(DISTINCT order_items.order_id) as orders_count'
+            )
+            ->groupBy('order_items.product_id', 'order_items.product_name', 'order_items.product_type')
+            ->orderByDesc('total_sales')
+            ->orderByDesc('qty_sold')
+            ->orderBy('order_items.product_name')
+            ->get();
+
+        $items = $rows->map(function ($row): array {
+            $qty = (int) $row->qty_sold;
+            $sales = round((float) $row->total_sales, 2);
+            $typeValue = (string) ($row->product_type instanceof ProductType ? $row->product_type->value : $row->product_type);
+            $typeEnum = ProductType::tryFrom($typeValue);
+
+            return [
+                'product_id' => $row->product_id !== null ? (int) $row->product_id : null,
+                'product_name' => (string) $row->product_name,
+                'product_type' => $typeValue,
+                'type_label' => $typeEnum?->label() ?? ucfirst($typeValue),
+                'qty_sold' => $qty,
+                'orders_count' => (int) $row->orders_count,
+                'avg_unit_price' => $qty > 0 ? round($sales / $qty, 2) : 0.0,
+                'total_sales' => $sales,
+            ];
+        })->values()->all();
+
+        $totalQty = array_sum(array_column($items, 'qty_sold'));
+        $itemsTotal = round(array_sum(array_column($items, 'total_sales')), 2);
+
+        return [
+            'orders_count' => (int) ($orderStats->orders_count ?? 0),
+            'delivered_count' => (int) ($orderStats->delivered_count ?? 0),
+            'total_qty' => (int) $totalQty,
+            'items_subtotal' => $itemsTotal,
+            'delivery_fees' => round((float) ($orderStats->delivery_fees ?? 0), 2),
+            'discounts' => round((float) ($orderStats->discounts ?? 0), 2),
+            'net_revenue' => round((float) ($orderStats->net_revenue ?? 0), 2),
+            'items' => $items,
+        ];
+    }
 
     // ---- Phone Order Creation & Customer Lookup ----------------------------
 
