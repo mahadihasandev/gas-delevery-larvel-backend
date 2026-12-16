@@ -38,7 +38,7 @@ use Illuminate\Validation\Rule;
 
 /**
  * Mobile Dashboard REST API for signed-in Admin and Manager accounts.
- * Reuses the exact same domain actions and permission boundaries as the web Blade dashboard.
+ * Reuses shared domain actions and permission boundaries for the mobile Admin API.
  */
 class AdminDashboardApiController extends Controller
 {

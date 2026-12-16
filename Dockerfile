@@ -1,21 +1,7 @@
 # syntax=docker/dockerfile:1.7
 
 # ------------------------------------------------------------------------------
-# Stage 1: Build Vite frontend assets (Tailwind CSS v4, Alpine.js, Leaflet)
-# ------------------------------------------------------------------------------
-FROM node:22-alpine AS assets
-WORKDIR /app
-
-COPY package.json package-lock.json ./
-RUN npm ci --no-audit --no-fund
-
-COPY resources ./resources
-COPY public ./public
-COPY vite.config.js ./
-RUN npm run build
-
-# ------------------------------------------------------------------------------
-# Stage 2: Install production PHP dependencies via Composer
+# Stage 1: Install production PHP dependencies via Composer
 # ------------------------------------------------------------------------------
 FROM composer:2.8 AS vendor
 WORKDIR /app
@@ -29,12 +15,12 @@ RUN composer install \
     --no-scripts
 
 # ------------------------------------------------------------------------------
-# Stage 3: Production PHP 8.4-FPM Alpine runtime
+# Stage 2: Production PHP 8.4-FPM Alpine runtime
 # ------------------------------------------------------------------------------
 FROM php:8.4-fpm-alpine AS app
 
-LABEL org.opencontainers.image.title="GasDelivery Laravel 13 Backend" \
-      org.opencontainers.image.description="Online LPG Cylinder Delivery API & Admin Dashboard"
+LABEL org.opencontainers.image.title="GasDelivery Laravel 13 Headless API" \
+      org.opencontainers.image.description="Online LPG Cylinder Delivery REST API"
 
 WORKDIR /var/www/html
 
@@ -65,10 +51,9 @@ COPY docker/php/php.ini /usr/local/etc/php/conf.d/99-gasdelivery.ini
 COPY docker/php/opcache.ini /usr/local/etc/php/conf.d/99-opcache.ini
 COPY docker/php/www.conf /usr/local/etc/php-fpm.d/zz-gasdelivery.conf
 
-# Copy application source, Composer vendor, and compiled Vite assets
+# Copy application source and Composer vendor
 COPY --chown=www-data:www-data . /var/www/html
 COPY --from=vendor --chown=www-data:www-data /app/vendor /var/www/html/vendor
-COPY --from=assets --chown=www-data:www-data /app/public/build /var/www/html/public/build
 
 # Install container entrypoint (ensure Unix LF line endings)
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
@@ -88,7 +73,7 @@ ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
 CMD ["php-fpm"]
 
 # ------------------------------------------------------------------------------
-# Stage 4: Lightweight Nginx static & reverse-proxy runtime
+# Stage 3: Lightweight Nginx static & reverse-proxy runtime
 # ------------------------------------------------------------------------------
 FROM nginx:1.27-alpine AS web
 

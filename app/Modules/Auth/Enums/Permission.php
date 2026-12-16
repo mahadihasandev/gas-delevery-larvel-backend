@@ -203,7 +203,7 @@ enum Permission: string
     }
 
     /**
-     * Permissions grouped by section for the Blade Permission Manager UI.
+     * Permissions grouped by section for the Admin Account Management UI.
      *
      * @return array<string, list<self>>
      */
