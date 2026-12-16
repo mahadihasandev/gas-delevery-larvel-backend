@@ -123,6 +123,9 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
             Route::get('/sales-accounts', [AdminCatalogAndOrderApiController::class, 'salesAccounts'])
                 ->middleware('permission:dashboard.view')
                 ->name('sales_accounts');
+            Route::post('/sales-accounts/manual', [AdminCatalogAndOrderApiController::class, 'storeManualSale'])
+                ->middleware('permission:dashboard.view')
+                ->name('sales_accounts.manual');
 
             Route::get('/orders', [AdminDashboardApiController::class, 'orders'])
                 ->middleware('permission:orders.view')

@@ -641,4 +641,43 @@ class AdminMobileApiTest extends TestCase
             ])
             ->assertUnprocessable();
     }
+
+    public function test_admin_can_record_manual_product_sale_and_see_it_in_sales_accounts(): void
+    {
+        $admin = $this->createStaff(UserRole::Admin);
+        $brand = Brand::create(['name' => 'Bashundhara', 'slug' => 'bashundhara', 'is_active' => true]);
+        $product = Product::create([
+            'brand_id' => $brand->id,
+            'name' => '12 kg Refill',
+            'sku' => 'BASHUNDHARA-12KG',
+            'type' => ProductType::Refill,
+            'size_kg' => 12,
+            'current_price' => 1450,
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/admin/sales-accounts/manual', [
+                'product_id' => $product->id,
+                'quantity' => 3,
+                'unit_price' => 1420,
+                'payment_method' => 'cash',
+                'buyer_name' => 'Shop Buyer',
+                'notes' => 'Cash counter sale',
+            ])
+            ->assertCreated()
+            ->assertJsonPath('data.quantity', 3)
+            ->assertJsonPath('data.total', 4260);
+
+        $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/admin/sales-accounts')
+            ->assertOk()
+            ->assertJsonPath('data.today.orders_count', 1)
+            ->assertJsonPath('data.today.delivered_count', 1)
+            ->assertJsonPath('data.today.total_qty', 3)
+            ->assertJsonPath('data.today.net_revenue', 4260)
+            ->assertJsonPath('data.today.items.0.product_name', 'Bashundhara 12 kg Refill')
+            ->assertJsonPath('data.today.items.0.qty_sold', 3)
+            ->assertJsonPath('data.today.items.0.total_sales', 4260);
+    }
 }

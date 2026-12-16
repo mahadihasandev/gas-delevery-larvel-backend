@@ -10,12 +10,18 @@ use App\Modules\Catalog\Enums\ProductType;
 use App\Modules\Catalog\Models\Banner;
 use App\Modules\Catalog\Models\Brand;
 use App\Modules\Catalog\Models\Category;
+use App\Modules\Catalog\Models\Product;
 use App\Modules\Customer\Models\Customer;
 use App\Modules\Order\Actions\CreateOrderAction;
+use App\Modules\Order\Enums\OrderPaymentStatus;
 use App\Modules\Order\Enums\OrderStatus;
 use App\Modules\Order\Http\Resources\OrderResource;
 use App\Modules\Order\Models\Order;
 use App\Modules\Order\Models\OrderItem;
+use App\Modules\Payment\Enums\PaymentMethod;
+use App\Modules\Payment\Enums\PaymentStatus;
+use App\Modules\Payment\Models\Payment;
+use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -121,6 +127,116 @@ class AdminCatalogAndOrderApiController extends Controller
             'net_revenue' => round((float) ($orderStats->net_revenue ?? 0), 2),
             'items' => $items,
         ];
+    }
+
+    public function storeManualSale(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'product_id' => ['required', 'integer', Rule::exists('products', 'id')],
+            'quantity' => ['required', 'integer', 'min:1', 'max:500'],
+            'unit_price' => ['nullable', 'numeric', 'gt:0', 'max:1000000'],
+            'payment_method' => ['nullable', Rule::in([PaymentMethod::Cash->value, PaymentMethod::Bkash->value])],
+            'sale_date' => ['nullable', 'date'],
+            'buyer_name' => ['nullable', 'string', 'max:120'],
+            'notes' => ['nullable', 'string', 'max:300'],
+        ]);
+
+        /** @var Product $product */
+        $product = Product::query()->with('brand:id,name')->findOrFail((int) $validated['product_id']);
+        $quantity = (int) $validated['quantity'];
+        $unitPrice = round((float) ($validated['unit_price'] ?? $product->current_price), 2);
+        if ($unitPrice <= 0) {
+            throw BusinessRuleException::because('Unit price must be greater than zero.');
+        }
+
+        $lineTotal = round($unitPrice * $quantity, 2);
+        $paymentMethod = PaymentMethod::from((string) ($validated['payment_method'] ?? PaymentMethod::Cash->value));
+        $saleAt = ! empty($validated['sale_date'])
+            ? Carbon::parse((string) $validated['sale_date'])->setTimeFrom(now())
+            : now();
+
+        $buyerName = trim((string) ($validated['buyer_name'] ?? ''));
+        $rawNotes = trim((string) ($validated['notes'] ?? ''));
+        $noteParts = array_filter([
+            'Manual Counter Sale',
+            $buyerName !== '' ? "Buyer: {$buyerName}" : null,
+            $rawNotes !== '' ? $rawNotes : null,
+        ]);
+        $finalNotes = implode(' · ', $noteParts);
+
+        $productDisplayName = $product->brand
+            ? "{$product->brand->name} {$product->name}"
+            : $product->name;
+
+        $order = DB::transaction(function () use (
+            $request, $product, $productDisplayName, $quantity, $unitPrice,
+            $lineTotal, $paymentMethod, $saleAt, $finalNotes
+        ): Order {
+            $walkInCustomer = Customer::query()->firstOrCreate(
+                ['phone' => '01000000000'],
+                [
+                    'name' => 'Counter Sale (দোকান বিক্রি)',
+                    'address' => 'Shop Counter',
+                    'area' => 'Counter',
+                ]
+            );
+
+            $order = Order::create([
+                'code' => 'TMP-'.bin2hex(random_bytes(8)),
+                'customer_id' => $walkInCustomer->id,
+                'created_by' => $request->user()->id,
+                'status' => OrderStatus::Delivered,
+                'payment_method' => $paymentMethod,
+                'payment_status' => OrderPaymentStatus::Paid,
+                'delivery_address' => 'Shop Counter',
+                'delivery_area' => 'Counter',
+                'subtotal' => $lineTotal,
+                'delivery_fee' => 0,
+                'discount' => 0,
+                'total' => $lineTotal,
+                'amount_paid' => $lineTotal,
+                'empty_cylinders_expected' => $product->type === ProductType::Refill ? $quantity : 0,
+                'empty_cylinders_received' => $product->type === ProductType::Refill ? $quantity : 0,
+                'delivered_at' => $saleAt,
+                'notes' => $finalNotes,
+            ]);
+
+            $order->forceFill([
+                'code' => Order::makeCode($order->id),
+                'created_at' => $saleAt,
+            ])->saveQuietly();
+
+            $order->items()->create([
+                'product_id' => $product->id,
+                'product_name' => $productDisplayName,
+                'product_type' => $product->type,
+                'unit_price' => $unitPrice,
+                'quantity' => $quantity,
+                'line_total' => $lineTotal,
+            ]);
+
+            Payment::create([
+                'order_id' => $order->id,
+                'method' => $paymentMethod,
+                'status' => PaymentStatus::Verified,
+                'amount' => $lineTotal,
+                'collected_by' => $request->user()->id,
+                'verified_by' => $request->user()->id,
+                'collected_at' => $saleAt,
+                'verified_at' => $saleAt,
+            ]);
+
+            return $order;
+        });
+
+        return $this->success([
+            'order_code' => $order->code,
+            'product_name' => $productDisplayName,
+            'quantity' => $quantity,
+            'unit_price' => $unitPrice,
+            'total' => $lineTotal,
+            'payment_method' => $paymentMethod->value,
+        ], "{$quantity}× {$productDisplayName} বিক্রি সেভ হয়েছে।", 201);
     }
 
     // ---- Phone Order Creation & Customer Lookup ----------------------------
