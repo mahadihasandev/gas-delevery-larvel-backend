@@ -8,6 +8,7 @@ use App\Modules\Catalog\Http\Controllers\ProductController;
 use App\Modules\Customer\Http\Controllers\CustomerProfileController;
 use App\Modules\Dashboard\Http\Controllers\Api\AdminCatalogAndOrderApiController;
 use App\Modules\Dashboard\Http\Controllers\Api\AdminDashboardApiController;
+use App\Modules\Dashboard\Http\Controllers\Api\AdminDealerPurchaseApiController;
 use App\Modules\Notification\Http\Controllers\DeviceTokenController;
 use App\Modules\Order\Http\Controllers\CustomerOrderController;
 use App\Modules\Order\Http\Controllers\RiderOrderController;
@@ -126,6 +127,19 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
             Route::post('/sales-accounts/manual', [AdminCatalogAndOrderApiController::class, 'storeManualSale'])
                 ->middleware('permission:dashboard.view')
                 ->name('sales_accounts.manual');
+
+            Route::get('/dealer-purchases', [AdminDealerPurchaseApiController::class, 'index'])
+                ->middleware('permission:dashboard.view')
+                ->name('dealer_purchases.index');
+            Route::post('/dealer-purchases', [AdminDealerPurchaseApiController::class, 'store'])
+                ->middleware('permission:dashboard.view')
+                ->name('dealer_purchases.store');
+            Route::post('/dealer-purchases/{purchase}/pay-due', [AdminDealerPurchaseApiController::class, 'payDue'])
+                ->middleware('permission:dashboard.view')
+                ->name('dealer_purchases.pay_due');
+            Route::delete('/dealer-purchases/{purchase}', [AdminDealerPurchaseApiController::class, 'destroy'])
+                ->middleware('permission:dashboard.view')
+                ->name('dealer_purchases.destroy');
 
             Route::get('/orders', [AdminDashboardApiController::class, 'orders'])
                 ->middleware('permission:orders.view')

@@ -658,4 +658,79 @@ class AdminMobileApiTest extends TestCase
             ->assertJsonPath('data.today.items.0.qty_sold', 3)
             ->assertJsonPath('data.today.items.0.total_sales', 4260);
     }
+
+    public function test_admin_can_record_dealer_van_purchase_track_profit_loss_and_pay_due(): void
+    {
+        $admin = $this->createStaff(UserRole::Admin);
+        $brand = Brand::create(['name' => 'Omera', 'slug' => 'omera', 'is_active' => true]);
+        $product = Product::create([
+            'brand_id' => $brand->id,
+            'name' => 'Omera 12 kg Refill',
+            'sku' => 'OMERA-12KG',
+            'type' => ProductType::Refill,
+            'size_kg' => 12,
+            'current_price' => 1450,
+            'is_active' => true,
+        ]);
+
+        // 1. Dealer van brings 10 cylinders @ 1250 + 200 van fare = 12700 (avg 1270/unit), paid 10000 -> due 2700
+        $created = $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/admin/dealer-purchases', [
+                'product_id' => $product->id,
+                'quantity' => 10,
+                'empty_returned' => 10,
+                'unit_buy_price' => 1250,
+                'van_fare' => 200,
+                'dealer_name' => 'Rahim Distributor',
+                'van_number' => 'Van #2',
+                'payment_method' => 'due',
+                'paid_amount' => 10000,
+                'notes' => 'Morning van supply',
+            ])
+            ->assertCreated()
+            ->assertJsonPath('data.total_cost', 12700)
+            ->assertJsonPath('data.paid_amount', 10000)
+            ->assertJsonPath('data.due_amount', 2700)
+            ->assertJsonPath('data.empty_returned', 10);
+
+        $purchaseId = $created->json('data.id');
+
+        // 2. Sell 4 cylinders @ 1450 = 5800 revenue; cost basis = 4 * 1270 = 5080 => gross profit = +720
+        $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/admin/sales-accounts/manual', [
+                'product_id' => $product->id,
+                'quantity' => 4,
+                'unit_price' => 1450,
+                'payment_method' => 'cash',
+            ])
+            ->assertCreated();
+
+        $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/admin/dealer-purchases')
+            ->assertOk()
+            ->assertJsonPath('data.today.bought_qty', 10)
+            ->assertJsonPath('data.today.empty_returned_qty', 10)
+            ->assertJsonPath('data.today.total_bought_cost', 12700)
+            ->assertJsonPath('data.today.total_due', 2700)
+            ->assertJsonPath('data.today.sold_qty', 4)
+            ->assertJsonPath('data.today.total_sold_revenue', 5800)
+            ->assertJsonPath('data.today.qty_diff', 6)
+            ->assertJsonPath('data.today.estimated_sold_cost', 5080)
+            ->assertJsonPath('data.today.gross_profit', 720)
+            ->assertJsonPath('data.today.cash_flow_diff', -6900)
+            ->assertJsonPath('data.today.products.0.profit_loss', 720)
+            ->assertJsonPath('data.today.products.0.qty_diff', 6);
+
+        // 3. Pay remaining dealer due
+        $this->actingAs($admin, 'sanctum')
+            ->postJson("/api/v1/admin/dealer-purchases/{$purchaseId}/pay-due")
+            ->assertOk()
+            ->assertJsonPath('data.due_amount', 0)
+            ->assertJsonPath('data.paid_amount', 12700);
+
+        // 4. Delete purchase cleanly
+        $this->actingAs($admin, 'sanctum')
+            ->deleteJson("/api/v1/admin/dealer-purchases/{$purchaseId}")
+            ->assertOk();
+    }
 }
