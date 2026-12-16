@@ -143,6 +143,9 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
             Route::post('/riders/{rider}/settle', [AdminDashboardApiController::class, 'settleRiderCash'])
                 ->middleware('permission:riders.settle_cash')
                 ->name('riders.settle');
+            Route::post('/riders/{rider}/location', [AdminDashboardApiController::class, 'setRiderLocation'])
+                ->middleware('permission:riders.view,orders.assign,tracking.view')
+                ->name('riders.location');
 
             Route::get('/payments', [AdminDashboardApiController::class, 'payments'])
                 ->middleware('permission:payments.view')

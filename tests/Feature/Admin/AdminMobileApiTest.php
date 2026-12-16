@@ -606,4 +606,39 @@ class AdminMobileApiTest extends TestCase
             ->assertJsonPath('data.all_time.total_qty', 3)
             ->assertJsonPath('data.all_time.net_revenue', 4350);
     }
+
+    public function test_admin_can_manually_set_rider_map_location(): void
+    {
+        $admin = $this->createStaff(UserRole::Admin);
+        $rider = User::factory()->create([
+            'name' => 'Kamal Delivery',
+            'role' => UserRole::Rider,
+            'is_active' => true,
+            'last_lat' => null,
+            'last_lng' => null,
+        ]);
+
+        $this->actingAs($admin, 'sanctum')
+            ->postJson("/api/v1/admin/riders/{$rider->id}/location", [
+                'lat' => 23.891234,
+                'lng' => 90.324567,
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.lat', 23.891234)
+            ->assertJsonPath('data.lng', 90.324567)
+            ->assertJsonPath('data.is_fresh', true);
+
+        $fresh = $rider->fresh();
+        $this->assertEquals(23.891234, (float) $fresh->last_lat);
+        $this->assertEquals(90.324567, (float) $fresh->last_lng);
+        $this->assertNotNull($fresh->last_location_at);
+
+        // Non-rider accounts are rejected cleanly
+        $this->actingAs($admin, 'sanctum')
+            ->postJson("/api/v1/admin/riders/{$admin->id}/location", [
+                'lat' => 23.89,
+                'lng' => 90.32,
+            ])
+            ->assertUnprocessable();
+    }
 }

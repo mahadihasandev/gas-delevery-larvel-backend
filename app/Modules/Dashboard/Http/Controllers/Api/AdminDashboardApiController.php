@@ -26,6 +26,7 @@ use App\Modules\Payment\Enums\PaymentMethod;
 use App\Modules\Payment\Enums\PaymentStatus;
 use App\Modules\Payment\Models\Payment;
 use App\Modules\Rider\Actions\SettleRiderCashAction;
+use App\Modules\Tracking\Models\RiderLocation;
 use App\Modules\Auth\Http\Resources\AdminProfileResource;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -561,6 +562,48 @@ class AdminDashboardApiController extends Controller
             'payments_count' => (int) $settlement->payments_count,
             'settled_at' => $settlement->settled_at?->toIso8601String(),
         ], "Settled ".Money::format($settlement->amount)." from {$rider->name}.");
+    }
+
+    public function setRiderLocation(Request $request, User $rider): JsonResponse
+    {
+        if (! $rider->isRider()) {
+            throw BusinessRuleException::because('Only delivery man accounts can have a map location set.');
+        }
+
+        $validated = $request->validate([
+            'lat' => ['required', 'numeric', 'between:-90,90'],
+            'lng' => ['required', 'numeric', 'between:-180,180'],
+        ]);
+
+        $lat = round((float) $validated['lat'], 6);
+        $lng = round((float) $validated['lng'], 6);
+        $now = now();
+
+        DB::transaction(function () use ($rider, $lat, $lng, $now): void {
+            $rider->update([
+                'last_lat' => $lat,
+                'last_lng' => $lng,
+                'last_location_at' => $now,
+            ]);
+
+            RiderLocation::create([
+                'rider_id' => $rider->id,
+                'lat' => $lat,
+                'lng' => $lng,
+                'accuracy' => 0,
+                'recorded_at' => $now,
+            ]);
+        });
+
+        return $this->success([
+            'id' => $rider->id,
+            'name' => $rider->name,
+            'lat' => $lat,
+            'lng' => $lng,
+            'is_fresh' => true,
+            'last_location_at' => $now->toIso8601String(),
+            'last_seen_human' => $now->diffForHumans(),
+        ], "{$rider->name} location pinned on map.");
     }
 
     public function payments(Request $request): JsonResponse
